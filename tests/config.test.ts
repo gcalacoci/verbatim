@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { loadAppConfig, loadConfig } from "../src/config.js";
 
 function tmpConfig(content: string): string {
   const p = join(mkdtempSync(join(tmpdir(), "verbatim-cfg-")), "config.json");
@@ -43,5 +43,44 @@ describe("loadConfig", () => {
 
   it("errors clearly when databaseUrl is absent from the file", () => {
     expect(() => loadConfig({ VERBATIM_CONFIG: tmpConfig("{}") })).toThrow(/databaseUrl/);
+  });
+});
+
+describe("loadAppConfig", () => {
+  const base = { DATABASE_URL: "postgres://u@example.com/v", TRANSCRIPTS_DIR: "/data/in", MACHINE_NAME: "machine-a" };
+
+  it("reads the required values and applies defaults", () => {
+    const c = loadAppConfig(base);
+    expect(c).toMatchObject({
+      databaseUrl: "postgres://u@example.com/v",
+      transcriptsDir: "/data/in",
+      machineName: "machine-a",
+      port: 3000,
+      scanIntervalSeconds: 60,
+    });
+  });
+
+  it("reads PORT and SCAN_INTERVAL_SECONDS", () => {
+    const c = loadAppConfig({ ...base, PORT: "8080", SCAN_INTERVAL_SECONDS: "5" });
+    expect(c.port).toBe(8080);
+    expect(c.scanIntervalSeconds).toBe(5);
+  });
+
+  it("falls back to the JSON file for each value, env first", () => {
+    const p = tmpConfig(
+      '{"databaseUrl":"postgres://f@example.com/v","transcriptsDir":"/f/in","machineName":"from-file","port":4000,"scanIntervalSeconds":9}',
+    );
+    const c = loadAppConfig({ VERBATIM_CONFIG: p, MACHINE_NAME: "from-env" });
+    expect(c).toMatchObject({ transcriptsDir: "/f/in", machineName: "from-env", port: 4000, scanIntervalSeconds: 9 });
+  });
+
+  it("requires TRANSCRIPTS_DIR and MACHINE_NAME", () => {
+    expect(() => loadAppConfig({ DATABASE_URL: base.DATABASE_URL, MACHINE_NAME: "m" })).toThrow(/TRANSCRIPTS_DIR/);
+    expect(() => loadAppConfig({ DATABASE_URL: base.DATABASE_URL, TRANSCRIPTS_DIR: "/x" })).toThrow(/MACHINE_NAME/);
+  });
+
+  it("rejects a bad port or interval", () => {
+    expect(() => loadAppConfig({ ...base, PORT: "abc" })).toThrow(/PORT/);
+    expect(() => loadAppConfig({ ...base, SCAN_INTERVAL_SECONDS: "0" })).toThrow(/SCAN_INTERVAL_SECONDS/);
   });
 });

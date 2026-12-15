@@ -41,3 +41,56 @@ export function loadConfig(env: Env = process.env): Config {
   }
   return { databaseUrl: url.trim() };
 }
+
+export interface AppConfig extends Config {
+  transcriptsDir: string;
+  /** Stored as source_machine on every meeting this process ingests. */
+  machineName: string;
+  port: number;
+  scanIntervalSeconds: number;
+}
+
+function readConfigFile(env: Env): Record<string, unknown> {
+  const path = env.VERBATIM_CONFIG?.trim();
+  if (!path) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {}; // loadConfig reports unreadable or invalid files with a clear message
+  }
+}
+
+function pick(env: Env, envKey: string, file: Record<string, unknown>, fileKey: string): string | undefined {
+  const fromEnv = env[envKey]?.trim();
+  if (fromEnv) return fromEnv;
+  const v = file[fileKey];
+  return v === undefined || v === null || v === "" ? undefined : String(v).trim();
+}
+
+function positiveInt(raw: string | undefined, name: string, fallback: number): number {
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1) throw new Error(`${name} must be a positive whole number, got "${raw}".`);
+  return Number(raw);
+}
+
+/**
+ * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR, MACHINE_NAME,
+ * PORT (default 3000) and SCAN_INTERVAL_SECONDS (default 60). Environment first, then the
+ * VERBATIM_CONFIG file keys transcriptsDir, machineName, port, scanIntervalSeconds.
+ */
+export function loadAppConfig(env: Env = process.env): AppConfig {
+  const base = loadConfig(env);
+  const file = readConfigFile(env);
+  const transcriptsDir = pick(env, "TRANSCRIPTS_DIR", file, "transcriptsDir");
+  if (!transcriptsDir) throw new Error("TRANSCRIPTS_DIR is not set (or \"transcriptsDir\" in the VERBATIM_CONFIG file).");
+  const machineName = pick(env, "MACHINE_NAME", file, "machineName");
+  if (!machineName) throw new Error("MACHINE_NAME is not set (or \"machineName\" in the VERBATIM_CONFIG file).");
+  return {
+    ...base,
+    transcriptsDir,
+    machineName,
+    port: positiveInt(pick(env, "PORT", file, "port"), "PORT", 3000),
+    scanIntervalSeconds: positiveInt(pick(env, "SCAN_INTERVAL_SECONDS", file, "scanIntervalSeconds"), "SCAN_INTERVAL_SECONDS", 60),
+  };
+}

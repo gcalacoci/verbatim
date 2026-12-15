@@ -143,3 +143,7 @@ Replaces options (a)/(b) in section 3.
 ## Database connection: configurable (owner, 15/12)
 - The code never names a database host. It reads one `DATABASE_URL` (a standard Postgres connection string) from the environment or a config file, so any Postgres 14+ works: a shared server, a local one, or a container.
 - The first install uses a new database on an existing shared Postgres, so its backups cover verbatim too.
+
+## Build notes (slice 1, round 1)
+- Search: a generated column cannot read inside the transcript JSON, so ingest fills a `search_text` column and `fts` is generated from it plus title, summary and notes (`simple` text-search config, language-neutral).
+- A file with no source id gets one from a hash of its path; `speakers` starts empty until names are set.

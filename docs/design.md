@@ -139,3 +139,7 @@ Replaces options (a)/(b) in section 3.
 - Language: TypeScript (Hono + drizzle), as section 5's pick.
 - Host: a new small container on the homelab, next to the shared transcripts folder and Postgres, always on. Name and sizing from the homelab owner's options, picked by the owner.
 - Licence: MIT (LICENSE, copyright "the verbatim contributors").
+
+## Database connection: configurable (owner, 15/12)
+- The code never names a database host. It reads one `DATABASE_URL` (a standard Postgres connection string) from the environment or a config file, so any Postgres 14+ works: a shared server, a local one, or a container.
+- The first install uses a new database on an existing shared Postgres, so its backups cover verbatim too.

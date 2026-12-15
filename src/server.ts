@@ -193,8 +193,8 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono {
 
     // Document order decides the hit numbers: summary first, then the turns.
     const summaryHtml = m.summaryMd.trim() ? renderSummary(m.summaryMd, re, counter) : "";
-    // A summary made of ## sections names itself; a bare one gets a heading.
-    const summary = summaryHtml && !summaryHtml.includes("<details") ? `<h2>Summary</h2>${summaryHtml}` : summaryHtml;
+    // The whole summary folds away so the transcript is in view; a search opens it to show its hits.
+    const summary = summaryHtml ? `<details class="summary-all"${counter.n > 0 ? " open" : ""}><summary>Summary</summary>${summaryHtml}</details>` : "";
     const turns = m.transcript
       .map((t, i) => {
         const name = m.speakers[t.speaker] ?? t.speaker;

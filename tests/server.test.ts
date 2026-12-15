@@ -148,6 +148,15 @@ describe("server", () => {
     expect(local).toContain("3 speakers");
   });
 
+  it("folds the summary by default and opens it when a search hits it", async () => {
+    await ingestFile({ name: "x.md", text: readFixture("calendar-three-speakers.md") }, db, "m");
+    const [m] = await db.select().from(meeting);
+    const plain = await (await app.request(`/m/${m!.id}`)).text();
+    expect(plain).toContain('<details class="summary-all"><summary>');
+    const hit = await (await app.request(`/m/${m!.id}?q=Tuesday`)).text();
+    expect(hit).toContain('<details class="summary-all" open>');
+  });
+
   it("renders the summary as markdown in open collapsible sections and escapes raw HTML", async () => {
     const text = readFixture("calendar-three-speakers.md").replace("Short summary line.", "**Bold** <script>alert(1)</script>");
     await ingestFile({ name: "x.md", text }, db, "m");
@@ -156,6 +165,7 @@ describe("server", () => {
     expect(html).toContain("<strong>Bold</strong>");
     expect(html).not.toContain("**Bold**");
     expect(html).not.toMatch(/^\s*## /m);
+    expect(html).toContain('<details class="summary-all"><summary>Summary</summary>');
     expect(html).toContain("<details open>");
     expect(html).toContain("<summary>Decisions</summary>");
     expect(html).not.toContain("<script>alert");

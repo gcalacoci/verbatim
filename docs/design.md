@@ -1,0 +1,109 @@
+# verbatim: design sketch (draft for the owner)
+
+A companion server that gathers the meetings of several Yogurt installs into one store and copies them back out. Relies only on the folder export and MCP. Yogurt source read: v0.3.120, shallow clone (commit 85c5874).
+
+## 1. Goal and non-goals
+- Goal: one searchable store of every meeting from every machine, and each machine can see the others' meetings in its own Yogurt.
+- Goal: agents query that store through an MCP server of the hub's own; summary and attendee edits flow back to every machine.
+- Non-goal: no change to Yogurt itself, no database access to its app folder, no upstream feature request.
+- Non-goal: no audio, no cloud, no user accounts. LAN only, trusted network.
+- Non-goal: no notes LLM in the hub; Yogurt writes summaries, the hub stores them.
+
+## 2. Architecture
+```
+Yogurt A --export--> SMB folder A --\                      /--> pusher --> relay A --> Yogurt A (MCP)
+Yogurt B --export--> SMB folder B ---> ingester -> store --+--> pusher --> relay B --> Yogurt B (MCP)
+                                                           \--> search --> hub MCP (agents) + web view
+```
+- Ingester: watches each export folder (poll every 30 s, plus file events where they work on SMB). Parses front matter and body, and upserts. Ignores temp files. Never deletes, because Yogurt never deletes.
+- Master store: Postgres on the homelab (own database, own role).
+- Pusher: one worker per machine. Calls `import_meetings` (batches of at most 50, under 2 MB) through that machine's mcp-proxy URL. Retries when the app is not running.
+- Search: Postgres full-text first. Add pgvector later only if wanted.
+- Hub MCP: read tools (search, get meeting, list recent, by attendee), no write tools in v1.
+- Web view: optional, read-only, one list page plus one meeting page. Not in the prototype.
+
+## 3. Data model: two options, no decision
+Common to both: every row carries `origin_machine` and `origin_id` (the `yogurt-id`), unique together. Deleting never happens.
+
+Option (a): mirror Yogurt's shape.
+- Tables: `meeting` (id, started_at, ended_at, title, event_title, summary_md, my_notes_md, content_hash), `segment` (meeting_id, idx, start_ms, speaker, text), `attendee` (meeting_id, name, email), `origin` (meeting_id, machine, yogurt_id, exported_file, seen_at, pushed_to jsonb).
+- Identity and dedupe: `meeting.id` is the hub's own uuid. `origin(machine, yogurt_id)` is unique. A second origin row may point at the same meeting when a hub copy was exported back (see section 4).
+- For: segment-level queries, speaker stats, per-line links. Easy to index per speaker.
+- Against: more tables, more migration work when Yogurt's format shifts. Transcript re-parse rewrites many rows on every edit.
+
+Option (b): one row per meeting, JSONB transcript.
+- Table: `meeting` (id, origin_machine, origin_id, started_at, ended_at, title, attendees jsonb, summary_md, my_notes_md, transcript jsonb, fts tsvector generated, content_hash). Optional second table `push_state(meeting_id, machine, pushed_hash)`.
+- Identity and dedupe: `unique(origin_machine, origin_id)`, plus a soft key `(started_at rounded to the minute, normalised title)` used only to catch the loop.
+- For: one upsert per file, trivial to export, schema survives format churn because the raw parse is kept.
+- Against: per-speaker or per-line queries go through JSONB paths; one tsvector covers whole meetings, not lines.
+
+## 4. Sync rules
+Origin key
+- Hub-side key is `<machine>:<yogurt-id>`. The same string goes into `source_id` on push, so Yogurt itself refuses to import a meeting twice.
+- A machine is never pushed its own meetings. The pusher skips `origin_machine == target`.
+
+Recognising our own copies (the loop)
+- Checked in code: an imported meeting is exported with a new `yogurt-id` and no front matter field for source (`meetingProperties`, app/src/shared/frontMatter.ts:18-38 writes only yogurt-id, date, end, event-title, attendees, attendee-emails, folders).
+- Two imported fields do survive into the file. `my_notes` is written as a `## My notes` section (app/src/shared/exportNotes.ts:158-168), and `folder` becomes an entry in front matter `folders` (autoExport.ts:236-237).
+- Plan: push every copy with `folder: "Hub copies"` (create_folder true) and a first line in `my_notes`: `hub-origin: <machine>:<yogurt-id>`. The ingester marks any file with that folder or that line as a copy, links it to the origin and stores no second meeting.
+- Weakness: my_notes is user text and can be edited away; the folder can be moved. Fallback key: start time to the minute plus normalised title. Owner may prefer folder only (cleaner notes) and accept the fallback more often.
+
+Last-writer rules
+- Transcript: first seen wins, immutable after the first ingest (Yogurt does not edit transcripts after the fact, except speaker renames: treat as a new content_hash and overwrite from the origin machine only).
+- Summary and my_notes: only the origin machine's export counts. A copy's edits are read, but win only when the copy file is newer than the last push and the content differs from what we pushed (compare `content_hash`). Then store the edit as a revision and push it to the others.
+- Attendees and title: origin machine wins; later edit on a copy is applied only if the origin has not changed since the last sync.
+- Never pushed back: the copy's own export to its origin, anything read from `## My notes` that carries a hub marker, and deletions.
+- Edits flow back by `rewrite_summary`/`set_summary`, `set_attendees`, `rename_meeting`, each guarded by the stored `pushed_hash`.
+
+Dictionary
+- Hub holds one custom-word list. `set_custom_words` replaces the whole list on the target, so the pusher always sends the full list, never a diff. Warning: heardAs survives only for words that stay in the list, so the hub must keep heardAs per word and send it with each.
+
+## 5. Stack: two options
+- TypeScript (Hono + drizzle): same stack as Yogurt's share server, so upstream readers recognise it. A TS MCP SDK client and server are first class. One language for ingester, pusher and the hub MCP.
+- Python: matches the owner's other tools, good text handling, easy fixtures.
+- Pick: TypeScript. Reason: the MCP SDK is most mature there, drizzle gives typed migrations for either data option, and the project is meant to be read by the Yogurt maintainers. A Python port of the parser stays cheap, because the contract tests (section 7) are language-neutral.
+
+## 6. Prototype: smallest end-to-end test (workstation-a + workstation-b)
+Setup, done by the owner once
+1. workstation-a: Yogurt Settings > Backup export folder = SMB share `hub-in/workstation-a`. workstation-b: same with `hub-in/workstation-b`.
+2. workstation-b: Yogurt AppImage running, Settings > AI apps on, "Let AI apps make changes" on; relay exposed via the existing mcp-proxy pattern (a second URL on workstation-b or its own proxy).
+3. Hub: empty Postgres database, one config file listing machines, folders and relay URLs.
+
+Steps and pass checks
+1. On workstation-a create or import one short synthetic meeting (3 lines, title "Hub test 1"). Wait up to 60 s. Pass: file appears in `hub-in/workstation-a`.
+2. Run the ingester once. Pass: one meeting row, one origin row, 3 transcript lines, hash stored.
+3. Run the pusher once for workstation-b. Pass: workstation-b's Yogurt lists "Hub test 1" in folder "Hub copies", transcript has 3 lines; the call returns an id.
+4. Re-run the pusher. Pass: no second meeting on workstation-b (source_id idempotence).
+5. Wait for workstation-b's export of the copy (4 s to 60 s). Run the ingester. Pass: row count still 1, the copy is linked as a second origin, nothing is pushed back to workstation-a.
+6. On workstation-b edit the copy's summary. Wait for export, ingest, push to workstation-a. Pass: workstation-a's own meeting shows the new summary and nothing returns to workstation-b.
+7. Stop the workstation-b app, run the pusher. Pass: job stays queued with a clear error, no data lost. Start the app, run again, it completes.
+
+## 7. Test strategy
+- Contract tests on the export format. Synthetic fixtures only (invented people, "example.test" emails), covering: full front matter, no `end`, no event-title, quoted titles, `folders` with several names, a summary present or absent, `## My notes`, long transcripts, and an older `start` key. A parser version tag fails the build when a fixture stops parsing.
+- Fixtures are generated from a documented template, not copied from real meetings. CI check: grep fixtures for real-looking emails and fail.
+- Fake MCP server: a tiny process speaking the same tool names. It records calls, enforces the 50 meeting, 20k line and 2 MB limits, source_id idempotence, and a switch that simulates "changes not allowed" and "app not running". Pusher tests assert on the recorded calls, including full-list `set_custom_words`.
+- Loop test: feed the ingester a copy exported with a new id and assert no new meeting row.
+- One manual smoke run (section 6) before each release, since Yogurt ships about twice a day.
+
+## 8. Risks
+- Format churn: front matter is shared with the Obsidian plugin, which helps, but keys and headings (`## My notes`, `## Transcript`) are translated with `t()`, so headings may be localised. Parse by structure and tolerate unknown keys. Pin the tested Yogurt version in the README.
+- Allow-changes switch: with it off every push fails. Detect and report it, do not retry hard.
+- The loop: depends on the marker surviving. See section 4 for the fallback key. Worst case is a duplicate row, never data loss.
+- App must be running: queue pushes, retry with backoff. Auto-export needs the app too, so a closed app on both sides delays, not breaks.
+- Duplicate cross-machine copies if two machines record the same call: soft key flags them, merge is a manual choice.
+- workstation-b memory (11 GB, about 4.5 GB free): no notes LLM is needed for sync, since import with a given summary does not use it (importMeeting.ts:140 only checks `notesReady` when `write_summary` is set). But README says Yogurt "downloads the notes models selected for your computer" after speech setup, and `setup.ts` starts a background notes download; I found no setting to skip it. So the 4.9 GB file download and a model load on first use are likely. Not verified at runtime. Prototype check: watch RAM and disk on workstation-b during step 3, and never set `write_summary` there.
+- Meeting data in the hub is personal data. The hub binds to the LAN only and has no auth in v1; the owner should confirm that is acceptable.
+
+## 9. Open questions for the owner
+1. Data model: option (a) or (b)? And should the hub keep old summary revisions?
+2. Marker: folder only, or folder plus a `hub-origin` line in my_notes? The line is robust but visible in the notes.
+3. Should edits on a copy flow back to the origin machine (section 4 says yes if newer), or should the origin always win?
+4. Does the hub run on the homelab (Postgres side) or on workstation-a? It must reach both SMB folders and both relays.
+5. Which repo name and licence for the public project (MIT to match Yogurt)?
+
+## Adapters (owner, 15/12)
+verbatim is not tied to Yogurt. Each source tool gets an adapter that turns its Markdown export into one common meeting shape, and back into its import calls where the tool has them.
+First adapter: Yogurt (folder export in, MCP import out). Second: Zoom transcript export (in only).
+
+## Impromptu calls (owner, 15/12)
+Calls with no calendar event (a Meet link opened on the spot) must be stored like any other. Yogurt's export then carries only yogurt-id and folders. The adapter fills the rest: date and start time from the file name, end from the last turn's offset, title from the file name, attendees from the speaker labels.

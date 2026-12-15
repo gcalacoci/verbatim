@@ -134,3 +134,8 @@ Replaces options (a)/(b) in section 3.
 - `push_state` (slice 3): `meeting_id`, `target_machine`, `pushed_hash`, `pushed_at`, `target_id`.
 - Writes only on a hash change. Parser change: bump parser_version, re-derive all rows from source_text. No per-line table; a chunk table later only for a real use, derived from source_text.
 - Limit: a "Them" label can be several people; only a diarizing source can split it. No person table until needed (owner decides).
+
+## Stack, host, licence: decided (owner, 15/12)
+- Language: TypeScript (Hono + drizzle), as section 5's pick.
+- Host: a new small container on the homelab, next to the shared transcripts folder and Postgres, always on. Name and sizing from the homelab owner's options, picked by the owner.
+- Licence: MIT (LICENSE, copyright "the verbatim contributors").

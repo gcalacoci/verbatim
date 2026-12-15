@@ -147,3 +147,9 @@ Replaces options (a)/(b) in section 3.
 ## Build notes (slice 1, round 1)
 - Search: a generated column cannot read inside the transcript JSON, so ingest fills a `search_text` column and `fts` is generated from it plus title, summary and notes (`simple` text-search config, language-neutral).
 - A file with no source id gets one from a hash of its path; `speakers` starts empty until names are set.
+
+## Login: decided (owner, 15/12)
+- Registration as in most self-hosted apps: the first account becomes admin; then registration is closed by default and the admin invites with a one-time link or opens it for a while.
+- Passwords hashed with scrypt (built into Node), short lockout after repeated failures; sessions in a secure cookie, stored in Postgres; cross-site request protection on forms.
+- No email: the admin resets a password from the command line. Every page and the search API sit behind the login; only the health check stays open.
+- A sign-in through an outside identity provider can be added later as a second method, linked by email, without changing the users table. Who sees which meetings: still open.

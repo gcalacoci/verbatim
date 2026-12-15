@@ -195,7 +195,7 @@ Identity comes from the token
 
 Yogurt MCP facts (read from Yogurt's source, 15/12)
 - Read tools need the app's "AI apps" setting on.
-- `export_meeting` returns the exact exported Markdown. So `source_text`, the parser and the round-trip check stay unchanged.
+- Correction (step 1 check): `export_meeting` does not return the auto-export file. It has no front matter, no yogurt-id, no folders and no own-notes section. How the connector stores a meeting is open (owner decides).
 - `list_meetings` has no changed-since. Each run sends new ids and re-checks the last 14 days by fingerprint.
 - Imported meetings are listed with `imported:true` and are skipped. This is the loop guard.
 - `import_meetings` dedupes on `source_id`, max 50 meetings per call.
@@ -203,6 +203,7 @@ Yogurt MCP facts (read from Yogurt's source, 15/12)
 
 Steps
 1. Check unknowns: does import need the "make changes" setting; does the MCP helper run with no window.
+   Result: import needs both "AI apps" and "Let AI apps make changes". Clients may talk to the local socket directly (one JSON-RPC message per line, no auth beyond file permissions). Yogurt must already run in a logged-in desktop session; the sync never launches it (the helper's hidden launch likely needs a display).
 2. Hub sources table, admin create and revoke, existing meetings linked to sources.
 3. Hub receive endpoint: token to source; format, tool id, text; same ingest. Test first, synthetic.
 4. Sync core.

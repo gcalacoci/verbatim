@@ -38,6 +38,7 @@ Option (b): one row per meeting, JSONB transcript.
 - Against: per-speaker or per-line queries go through JSONB paths; one tsvector covers whole meetings, not lines.
 
 ## 4. Sync rules
+The share-back draft below (copies marked by a "Hub copies" folder, hub-origin notes line) is superseded by "Slice 3: verbatim-sync" at the end of this file.
 Origin key
 - Hub-side key is `<machine>:<yogurt-id>`. The same string goes into `source_id` on push, so Yogurt itself refuses to import a meeting twice.
 - A machine is never pushed its own meetings. The pusher skips `origin_machine == target`.
@@ -171,3 +172,41 @@ Replaces options (a)/(b) in section 3.
 - Owner decision 15/12: the transcripts folder is `transcripts/<machine>/<user>/<files...>`, any depth below the user. A file directly under a machine folder has that machine and no user; a file at the top uses `MACHINE_NAME` and no user. Folder names are used as-is (trimmed); dot-folders are skipped. This replaces the earlier `MACHINE_FOLDERS` setting. A more robust source model is parked; machine and user will later be tied to personas.
 - `meeting.source_user` is nullable and is updated on re-ingest when it changes, so a file moved to another user folder on the same machine keeps its meeting. Meetings stay unique on (machine, Yogurt id), so the same id on two machines gives two meetings.
 - The meeting list and the meeting page show "machine · user" at the end of the small grey line, or "unsorted" when the user is null. Search is unchanged.
+
+## Slice 3: verbatim-sync (owner, 15/12)
+Plan approved 15/12. It replaces the share-back draft in section 4.
+
+What it is
+- verbatim-sync runs on each machine.
+- A core: hub URL, token, a memory of sent fingerprints, a run-once command and a 5-minute timer.
+- Connectors plug into the core.
+
+Two layers, kept apart
+- Format: how a text is parsed, for example `yogurt-md`. It lives in src/adapters.
+- Connector: where meetings come from.
+- First connector: `yogurt-mcp`.
+- A generic folder connector (Whisper recordings, unsupported apps that export) is parked for its own planning. Likely the next connector.
+
+Identity comes from the token
+- Each source row is tool + machine + person, created on the admin page.
+- The token is shown once, stored as a hash, and can be revoked.
+- The folder path no longer decides anything.
+- The shared transcripts folder retires once the connector works.
+
+Yogurt MCP facts (read from Yogurt's source, 15/12)
+- Read tools need the app's "AI apps" setting on.
+- `export_meeting` returns the exact exported Markdown. So `source_text`, the parser and the round-trip check stay unchanged.
+- `list_meetings` has no changed-since. Each run sends new ids and re-checks the last 14 days by fingerprint.
+- Imported meetings are listed with `imported:true` and are skipped. This is the loop guard.
+- `import_meetings` dedupes on `source_id`, max 50 meetings per call.
+- The MCP is reachable only on the machine itself (local socket, no accounts).
+
+Steps
+1. Check unknowns: does import need the "make changes" setting; does the MCP helper run with no window.
+2. Hub sources table, admin create and revoke, existing meetings linked to sources.
+3. Hub receive endpoint: token to source; format, tool id, text; same ingest. Test first, synthetic.
+4. Sync core.
+5. Yogurt connector, tests against a fake MCP server.
+6. Live test on one workstation.
+7. A second workstation.
+8. The way back (slice 3b): "what's new for you" endpoint, `import_meetings`, `push_state`.

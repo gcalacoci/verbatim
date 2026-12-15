@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { meeting } from "../src/db/schema.js";
+import { meeting, meetingVersion } from "../src/db/schema.js";
 import { ingestFile } from "../src/ingest.js";
 import { createApp } from "../src/server.js";
 import { freshDb, loginVia, readFixture, registerVia, withCookie } from "./helpers.js";
@@ -46,11 +46,17 @@ describe("server", () => {
     expect(html).not.toMatch(/<script|https?:\/\//i);
   });
 
-  it("shows the source machine on the list and the meeting page", async () => {
+  it("shows machine and user, or unsorted, on the list and the meeting page", async () => {
+    await ingestFile({ name: "2026-02-10 14-30 Quick sync about the demo.md", text: readFixture("impromptu-you-them.md") }, db, "desk-b", { sourceUser: "user-x" });
+    expect(await (await app.request("/")).text()).toContain("desk-b · user-x");
+    let [m] = await db.select().from(meeting);
+    expect(await (await app.request(`/m/${m!.id}`)).text()).toContain("desk-b · user-x");
+    await db.delete(meetingVersion);
+    await db.delete(meeting);
     await ingestFile({ name: "2026-02-10 14-30 Quick sync about the demo.md", text: readFixture("impromptu-you-them.md") }, db, "desk-b");
-    expect(await (await app.request("/")).text()).toContain("desk-b");
-    const [m] = await db.select().from(meeting);
-    expect(await (await app.request(`/m/${m!.id}`)).text()).toContain("desk-b");
+    expect(await (await app.request("/")).text()).toContain("desk-b · unsorted");
+    [m] = await db.select().from(meeting);
+    expect(await (await app.request(`/m/${m!.id}`)).text()).toContain("desk-b · unsorted");
   });
 
   it("shows one meeting with summary and transcript turns", async () => {

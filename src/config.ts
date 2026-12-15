@@ -46,8 +46,6 @@ export interface AppConfig extends Config {
   transcriptsDir: string;
   /** Stored as source_machine on every meeting this process ingests. */
   machineName: string;
-  /** Top-level subfolders of transcriptsDir that are each one machine; a file under one is stored with that folder name. */
-  machineFolders: string[];
   port: number;
   scanIntervalSeconds: number;
   /** IANA zone the web page shows dates and times in. */
@@ -82,24 +80,11 @@ function positiveInt(raw: string | undefined, name: string, fallback: number): n
   return Number(raw);
 }
 
-const FOLDER_NAME = /^[A-Za-z0-9_-]+$/;
-
-function parseMachineFolders(raw: string | undefined): string[] {
-  if (!raw) return [];
-  const names = raw.split(",").map((n) => n.trim()).filter(Boolean);
-  for (const n of names) {
-    if (!FOLDER_NAME.test(n)) {
-      throw new Error(`MACHINE_FOLDERS has a bad folder name "${n}": use letters, digits, dash and underscore only.`);
-    }
-  }
-  return [...new Set(names)];
-}
-
 /**
  * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR, MACHINE_NAME,
  * PORT (default 3000), SCAN_INTERVAL_SECONDS (default 60), DISPLAY_TIMEZONE (default UTC),
- * MACHINE_FOLDERS (comma-separated subfolder names, default none), COOKIE_SECURE (default true) and SESSION_DAYS (default 30, at most 365).
- * Environment first, then the VERBATIM_CONFIG file keys transcriptsDir, machineName, machineFolders, port,
+ * COOKIE_SECURE (default true) and SESSION_DAYS (default 30, at most 365).
+ * Environment first, then the VERBATIM_CONFIG file keys transcriptsDir, machineName, port,
  * scanIntervalSeconds, displayTimezone, cookieSecure, sessionDays.
  */
 export function loadAppConfig(env: Env = process.env): AppConfig {
@@ -128,7 +113,6 @@ export function loadAppConfig(env: Env = process.env): AppConfig {
     sessionDays,
     transcriptsDir,
     machineName,
-    machineFolders: parseMachineFolders(pick(env, "MACHINE_FOLDERS", file, "machineFolders")),
     port: positiveInt(pick(env, "PORT", file, "port"), "PORT", 3000),
     scanIntervalSeconds: positiveInt(pick(env, "SCAN_INTERVAL_SECONDS", file, "scanIntervalSeconds"), "SCAN_INTERVAL_SECONDS", 60),
   };

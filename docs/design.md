@@ -168,7 +168,6 @@ Replaces options (a)/(b) in section 3.
 - Demo mode (`npm run demo`) skips the login, since its database is in memory.
 
 ## Build notes (slice 2)
-- `MACHINE_FOLDERS` (env, or `machineFolders` in the config file) lists top-level subfolders of the transcripts folder; each name is one machine. A file at any depth under a listed folder is stored with that folder's name as `source_machine`. Everything else, including files in the top folder, keeps `MACHINE_NAME`, so existing meetings are not duplicated.
-- Names are checked at startup: letters, digits, dash, underscore; anything else stops the program with a clear message. Empty by default.
-- Meetings stay unique on (machine, Yogurt id), so the same id on two machines gives two meetings.
-- The meeting list and the meeting page show the machine at the end of the small grey line. Search is unchanged.
+- Owner decision 15/12: the transcripts folder is `transcripts/<machine>/<user>/<files...>`, any depth below the user. A file directly under a machine folder has that machine and no user; a file at the top uses `MACHINE_NAME` and no user. Folder names are used as-is (trimmed); dot-folders are skipped. This replaces the earlier `MACHINE_FOLDERS` setting. A more robust source model is parked; machine and user will later be tied to personas.
+- `meeting.source_user` is nullable and is updated on re-ingest when it changes, so a file moved to another user folder on the same machine keeps its meeting. Meetings stay unique on (machine, Yogurt id), so the same id on two machines gives two meetings.
+- The meeting list and the meeting page show "machine · user" at the end of the small grey line, or "unsorted" when the user is null. Search is unchanged.

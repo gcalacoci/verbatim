@@ -61,14 +61,6 @@ describe("loadAppConfig", () => {
     });
   });
 
-  it("reads MACHINE_FOLDERS from env or the file, empty by default, and rejects bad names", () => {
-    expect(loadAppConfig(base).machineFolders).toEqual([]);
-    expect(loadAppConfig({ ...base, MACHINE_FOLDERS: "desk-b, desk_c" }).machineFolders).toEqual(["desk-b", "desk_c"]);
-    const file = tmpConfig('{"databaseUrl":"postgres://f@example.com/v","transcriptsDir":"/f/in","machineName":"m","machineFolders":"desk-b"}');
-    expect(loadAppConfig({ VERBATIM_CONFIG: file }).machineFolders).toEqual(["desk-b"]);
-    expect(() => loadAppConfig({ ...base, MACHINE_FOLDERS: "desk-b,../x" })).toThrow(/MACHINE_FOLDERS/);
-    expect(() => loadAppConfig({ ...base, MACHINE_FOLDERS: "a b" })).toThrow(/bad folder name/);
-  });
 
   it("reads PORT and SCAN_INTERVAL_SECONDS", () => {
     const c = loadAppConfig({ ...base, PORT: "8080", SCAN_INTERVAL_SECONDS: "5" });

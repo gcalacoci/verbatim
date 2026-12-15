@@ -12,6 +12,8 @@ export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 export interface IngestOptions {
   /** Adapters to try, first match wins. Defaults to the built-in ones. */
   adapters?: Adapter[];
+  /** Folder-derived owner of the file; null when unknown. Updated on re-ingest when it changes. */
+  sourceUser?: string | null;
 }
 
 export interface IngestResult {
@@ -36,6 +38,7 @@ export async function ingestFile(
   const name = typeof input === "string" ? input : input.name;
   const text = typeof input === "string" ? readFileSync(input, "utf8") : input.text;
   const adapters = opts.adapters ?? [yogurt];
+  const sourceUser = opts.sourceUser ?? null;
 
   const adapter = adapters.find((a) => a.detect(name, text));
   if (!adapter) throw new Error(`No adapter recognises ${name}`);
@@ -55,16 +58,20 @@ export async function ingestFile(
 
   return db.transaction(async (tx) => {
     const [existing] = await tx
-      .select({ id: meeting.id, contentHash: meeting.contentHash })
+      .select({ id: meeting.id, contentHash: meeting.contentHash, sourceUser: meeting.sourceUser })
       .from(meeting)
       .where(and(eq(meeting.sourceMachine, machine), eq(meeting.sourceId, sourceId)));
 
     if (existing && existing.contentHash === contentHash) {
+      if (existing.sourceUser !== sourceUser) {
+        await tx.update(meeting).set({ sourceUser, updatedAt: new Date() }).where(eq(meeting.id, existing.id));
+      }
       const [row] = await tx.select({ ok: meeting.roundTripOk }).from(meeting).where(eq(meeting.id, existing.id));
       return { status: "unchanged", meetingId: existing.id, roundTripOk: row!.ok };
     }
 
     const derived = {
+      sourceUser,
       sourceText: text,
       format: adapter.format,
       sourcePath: name,

@@ -23,6 +23,8 @@ export const meeting = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     sourceMachine: text("source_machine").notNull(),
     sourceId: text("source_id").notNull(),
+    /** Second folder level under the machine folder; null when the file sits above it. */
+    sourceUser: text("source_user"),
     /** The file as it arrived. The truth; never changed except by a new version of the file. */
     sourceText: text("source_text").notNull(),
     format: text("format").notNull(),

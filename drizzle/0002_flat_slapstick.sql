@@ -1,0 +1,1 @@
+ALTER TABLE "meeting" ADD COLUMN "source_user" text;

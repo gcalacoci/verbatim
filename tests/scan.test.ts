@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -94,32 +94,56 @@ describe("scanOnce", () => {
     expect(await db.select().from(meeting)).toHaveLength(0);
   });
 
-  describe("machine folders", () => {
+  describe("machine and user folders", () => {
     const text = (id: string) => readFixture("impromptu-you-them.md").replace(/yogurt-id: .*/, `yogurt-id: ${id}`);
+    const rowsByPath = async () => Object.fromEntries((await db.select().from(meeting)).map((m) => [m.sourcePath, m]));
 
-    it("uses the default machine for root files and the folder name for listed folders, at any depth", async () => {
+    it("reads machine and user from the path, at any depth below the user", async () => {
       put("root.md", text("11111111-0000-4000-8000-000000000001"));
       put("desk-b/one.md", text("11111111-0000-4000-8000-000000000002"));
-      put("desk-b/deep/er/two.md", text("11111111-0000-4000-8000-000000000003"));
-      const c = await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b"] });
-      expect(c.new).toBe(3);
-      const rows = await db.select().from(meeting);
-      expect(rows.map((m) => m.sourceMachine).sort()).toEqual(["desk-a", "desk-b", "desk-b"]);
+      put("desk-b/user-x/two.md", text("11111111-0000-4000-8000-000000000003"));
+      put("desk-b/user-x/deep/er/three.md", text("11111111-0000-4000-8000-000000000004"));
+      const c = await scanOnce(dir, db, "desk-a", new Map());
+      expect(c.new).toBe(4);
+      const r = await rowsByPath();
+      expect([r["root.md"]!.sourceMachine, r["root.md"]!.sourceUser]).toEqual(["desk-a", null]);
+      expect([r["desk-b/one.md"]!.sourceMachine, r["desk-b/one.md"]!.sourceUser]).toEqual(["desk-b", null]);
+      expect([r["desk-b/user-x/two.md"]!.sourceMachine, r["desk-b/user-x/two.md"]!.sourceUser]).toEqual(["desk-b", "user-x"]);
+      const deep = r[join("desk-b", "user-x", "deep", "er", "three.md")]!;
+      expect([deep.sourceMachine, deep.sourceUser]).toEqual(["desk-b", "user-x"]);
     });
 
-    it("falls back to the default machine for an unlisted folder", async () => {
-      put("desk-c/one.md", text("11111111-0000-4000-8000-000000000004"));
-      await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b"] });
-      expect((await db.select().from(meeting))[0]!.sourceMachine).toBe("desk-a");
+    it("skips dot-folders", async () => {
+      put(".hidden/user-x/one.md", text("11111111-0000-4000-8000-000000000005"));
+      put("desk-b/.trash/two.md", text("11111111-0000-4000-8000-000000000006"));
+      const c = await scanOnce(dir, db, "desk-a", new Map());
+      expect(c.seen).toBe(0);
+      expect(await db.select().from(meeting)).toHaveLength(0);
     });
 
     it("keeps the same Yogurt id on two machines as two meetings", async () => {
-      const t = text("11111111-0000-4000-8000-000000000005");
-      put("desk-b/same.md", t);
-      put("desk-c/same.md", t);
-      await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b", "desk-c"] });
+      const t = text("11111111-0000-4000-8000-000000000007");
+      put("desk-b/user-x/same.md", t);
+      put("desk-c/user-x/same.md", t);
+      await scanOnce(dir, db, "desk-a", new Map());
       const rows = await db.select().from(meeting);
       expect(rows.map((m) => m.sourceMachine).sort()).toEqual(["desk-b", "desk-c"]);
+    });
+
+    it("updates the user, without a new meeting, when a file moves to another user folder", async () => {
+      const t = text("11111111-0000-4000-8000-000000000008");
+      put("desk-b/user-x/m.md", t);
+      await scanOnce(dir, db, "desk-a", new Map());
+      const [before] = await db.select().from(meeting);
+      expect(before!.sourceUser).toBe("user-x");
+      rmSync(join(dir, "desk-b", "user-x", "m.md"));
+      put("desk-b/user-y/m.md", t);
+      const c = await scanOnce(dir, db, "desk-a", new Map());
+      expect(c.unchanged).toBe(1);
+      const rows = await db.select().from(meeting);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.id).toBe(before!.id);
+      expect(rows[0]!.sourceUser).toBe("user-y");
     });
   });
 });

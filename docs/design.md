@@ -123,3 +123,14 @@ verbatim is source-neutral. Yogurt is only the first adapter; Zoom was an exampl
 - Columns are neutral: `source_machine`, `source_id` (the tool's own id; for tools without one, a hash of the file path), `format` (an open adapter name such as `yogurt-md`, not an enum).
 - Adapter contract: `detect(file)`, `parse(source_text)` to the common fields (started_at, title, attendees, transcript lines), and optional `export(meeting)` for tools that accept imports. Tools without import are read-only sources.
 - No source-specific column, table or branch outside the adapter.
+
+## Data model: decided (owner, 15/12)
+Replaces options (a)/(b) in section 3.
+- `meeting`: `id` uuid; `source_machine`, `source_id` (unique together); `source_text` (the file as it arrived, the truth, never changed); `format` (open adapter name); `source_path`; `content_hash` (sha256 of source_text).
+  Derived, written only by ingest and only from source_text: `transcript` JSONB `[{speaker, start_ms, end_ms, text}]` with the tool's own speaker labels; `parser_version`; `round_trip_ok`; `started_at`, `ended_at`, `title`, `attendees` JSONB, `summary_md`, `my_notes_md`.
+  `speakers` JSONB: label to name. "You"/"Me" fill in from the machine owner in config; others from calendar attendees when exactly two people, else set by hand on the page; unknown labels stay as they are.
+  `fts` generated tsvector (title, summary, notes, transcript text, speaker names), GIN index. `first_seen_at`, `updated_at`.
+- `meeting_version`: `meeting_id`, `content_hash`, `seen_at`, `size_bytes`; a row only when the hash changes. No text copies.
+- `push_state` (slice 3): `meeting_id`, `target_machine`, `pushed_hash`, `pushed_at`, `target_id`.
+- Writes only on a hash change. Parser change: bump parser_version, re-derive all rows from source_text. No per-line table; a chunk table later only for a real use, derived from source_text.
+- Limit: a "Them" label can be several people; only a diarizing source can split it. No person table until needed (owner decides).

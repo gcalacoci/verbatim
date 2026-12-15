@@ -126,7 +126,7 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
   const field = (label: string, name: string, type: string, extra = "") =>
     `<label>${esc(label)}<input name="${name}" type="${type}" required ${extra}></label>`;
 
-  const loginPage = (c: Context<AppEnv>, next: string, username: string, error: string, status: 200 | 401 | 429) =>
+  const loginPage = async (c: Context<AppEnv>, next: string, username: string, error: string, status: 200 | 401 | 429) =>
     c.html(
       page(
         "Log in",
@@ -135,12 +135,13 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
           `<form class="form" method="post" action="/login"><input type="hidden" name="csrf" value="${esc(preToken(c))}"><input type="hidden" name="next" value="${esc(next)}">` +
           field("Username", "username", "text", `value="${esc(username)}" autocomplete="username" autocapitalize="none" autofocus`) +
           field("Password", "password", "password", `autocomplete="current-password"`) +
-          `<button class="btn">Log in</button></form>`,
+          `<button class="btn">Log in</button></form>` +
+          ((await registerMode(db, o.now())) === "closed" ? "" : `<p><a href="/register">Create account</a></p>`),
       ),
       status,
     );
 
-  app.get("/login", (c) => {
+  app.get("/login", async (c) => {
     const next = safeNext(c.req.query("next"));
     if (c.get("user")) return c.redirect(next, 302);
     return loginPage(c, next, "", "", 200);

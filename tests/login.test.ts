@@ -147,6 +147,28 @@ describe("registration", () => {
   });
 });
 
+describe("login page register link", () => {
+  const link = async () => (await app.request("/login")).text().then((h) => h.includes('href="/register"'));
+
+  it("is shown while there are no users", async () => {
+    expect(await link()).toBe(true);
+  });
+
+  it("is hidden once the first user exists and registration is closed", async () => {
+    await admin();
+    expect(await link()).toBe(false);
+  });
+
+  it("is shown while the registration window is open", async () => {
+    const a = await admin();
+    const csrf = await pageToken(a);
+    await postForm(a, "/admin/registration/open", { csrf }, a.cookie);
+    expect(await link()).toBe(true);
+    advance(25 * HOUR);
+    expect(await link()).toBe(false);
+  });
+});
+
 describe("login", () => {
   beforeEach(async () => {
     await admin("lina.test");

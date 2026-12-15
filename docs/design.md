@@ -107,3 +107,13 @@ First adapter: Yogurt (folder export in, MCP import out). Second: Zoom transcrip
 
 ## Impromptu calls (owner, 15/12)
 Calls with no calendar event (a Meet link opened on the spot) must be stored like any other. Yogurt's export then carries only yogurt-id and folders. The adapter fills the rest: date and start time from the file name, end from the last turn's offset, title from the file name, attendees from the speaker labels.
+
+## Round trip (owner, 15/12)
+Ingest and sync must work in both directions: `render(parse(md)) == md`, byte for byte, for every file.
+- The meeting JSON keeps everything the Markdown holds: front matter key order and quoting, summary sections as written, blank lines and paragraph breaks inside a turn, the timestamp style (`m:ss` or `h:mm:ss`), the final newline. Anything the parser does not understand goes to a pass-through field, never dropped.
+- Ingest runs parse then render; a hash mismatch stores the raw file, marks the meeting "not round-trippable" and shows it, never a silent loss.
+- Sync check: Yogurt's import takes lines, and the target machine re-exports its own Markdown. That export, minus its new yogurt-id and folders, must render equal to the origin. A mismatch stops the sync for that meeting.
+- `end_ms` is not in the Markdown: it is the next turn's start (last turn: file end). `m:ss` resolves to the second, which survives the trip because Yogurt writes the same form back.
+- Tests: synthetic fixtures (multi-paragraph turns, hour-long calls, missing header fields, unusual characters). A local, never-committed check parses and renders every real exported file and compares hashes only.
+
+Correction to "Impromptu calls": on an impromptu call the speaker labels are only "You" and "Them", so attendees cannot come from them. The attendee list stays empty until Yogurt links a calendar event or the owner names attendees in Yogurt.

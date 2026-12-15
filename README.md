@@ -8,13 +8,14 @@ Collects meeting transcripts from tools like Yogurt and Zoom through adapters. E
 Needs Node 22+ and a Postgres 14+ database.
 
 Settings come from the environment, or from a JSON file named by `VERBATIM_CONFIG`
-(keys `databaseUrl`, `transcriptsDir`, `machineName`, `port`, `scanIntervalSeconds`, `displayTimezone`, `cookieSecure`, `sessionDays`). The environment wins.
+(keys `databaseUrl`, `transcriptsDir`, `machineName`, `machineFolders`, `port`, `scanIntervalSeconds`, `displayTimezone`, `cookieSecure`, `sessionDays`). The environment wins.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `DATABASE_URL` | Postgres connection string | required |
 | `TRANSCRIPTS_DIR` | Folder of exported transcripts, scanned recursively | required for `scan` and `serve` |
 | `MACHINE_NAME` | Label stored with every meeting from this folder | required for `scan` and `serve` |
+| `MACHINE_FOLDERS` | Comma-separated names of subfolders of `TRANSCRIPTS_DIR`, each one a machine, e.g. `desk-b,desk-c`. A file anywhere under `<TRANSCRIPTS_DIR>/desk-b/` is stored with machine `desk-b`. Files in the top folder and in other subfolders keep using `MACHINE_NAME`. Names use letters, digits, dash and underscore. The meeting list and page show each meeting's machine | none |
 | `PORT` | Web server port | 3000 |
 | `SCAN_INTERVAL_SECONDS` | Seconds between folder scans | 60 |
 | `DISPLAY_TIMEZONE` | Time zone for dates and times on the web page, e.g. `Europe/Rome` | UTC |

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import type { Adapter } from "./adapters/types.js";
 import { yogurt } from "./adapters/yogurt.js";
 import { ingestFile, type Db } from "./ingest.js";
@@ -18,6 +18,8 @@ export type ScanState = Map<string, { size: number; mtimeMs: number; ignored: bo
 export interface ScanOptions {
   adapters?: Adapter[];
   log?: (msg: string) => void;
+  /** Top-level subfolder names that are each one machine. Files elsewhere use the default machine. */
+  machineFolders?: string[];
 }
 
 function* walk(dir: string, log: (m: string) => void): Generator<string> {
@@ -51,10 +53,13 @@ export async function scanOnce(
 ): Promise<ScanCounts> {
   const adapters = opts.adapters ?? [yogurt];
   const log = opts.log ?? (() => {});
+  const folders = new Set(opts.machineFolders ?? []);
   const counts: ScanCounts = { seen: 0, new: 0, changed: 0, unchanged: 0, failed: 0 };
 
   for (const path of walk(dir, log)) {
     const name = relative(dir, path);
+    const top = name.split(sep)[0]!;
+    const fileMachine = name.includes(sep) && folders.has(top) ? top : machine;
     try {
       const st = statSync(path);
       const prev = state.get(path);
@@ -71,7 +76,7 @@ export async function scanOnce(
         continue;
       }
       counts.seen++;
-      const r = await ingestFile({ name, text }, db, machine, { adapters });
+      const r = await ingestFile({ name, text }, db, fileMachine, { adapters });
       state.set(path, { size: st.size, mtimeMs: st.mtimeMs, ignored: false });
       if (r.status === "inserted") counts.new++;
       else if (r.status === "updated") counts.changed++;

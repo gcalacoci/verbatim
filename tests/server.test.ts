@@ -46,6 +46,13 @@ describe("server", () => {
     expect(html).not.toMatch(/<script|https?:\/\//i);
   });
 
+  it("shows the source machine on the list and the meeting page", async () => {
+    await ingestFile({ name: "2026-02-10 14-30 Quick sync about the demo.md", text: readFixture("impromptu-you-them.md") }, db, "desk-b");
+    expect(await (await app.request("/")).text()).toContain("desk-b");
+    const [m] = await db.select().from(meeting);
+    expect(await (await app.request(`/m/${m!.id}`)).text()).toContain("desk-b");
+  });
+
   it("shows one meeting with summary and transcript turns", async () => {
     await seed();
     const [m] = await db.select().from(meeting).where(sql`title = 'Weekly sync: planning'`);

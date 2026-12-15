@@ -93,4 +93,33 @@ describe("scanOnce", () => {
     expect(c).toEqual({ seen: 0, new: 0, changed: 0, unchanged: 0, failed: 0 });
     expect(await db.select().from(meeting)).toHaveLength(0);
   });
+
+  describe("machine folders", () => {
+    const text = (id: string) => readFixture("impromptu-you-them.md").replace(/yogurt-id: .*/, `yogurt-id: ${id}`);
+
+    it("uses the default machine for root files and the folder name for listed folders, at any depth", async () => {
+      put("root.md", text("11111111-0000-4000-8000-000000000001"));
+      put("desk-b/one.md", text("11111111-0000-4000-8000-000000000002"));
+      put("desk-b/deep/er/two.md", text("11111111-0000-4000-8000-000000000003"));
+      const c = await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b"] });
+      expect(c.new).toBe(3);
+      const rows = await db.select().from(meeting);
+      expect(rows.map((m) => m.sourceMachine).sort()).toEqual(["desk-a", "desk-b", "desk-b"]);
+    });
+
+    it("falls back to the default machine for an unlisted folder", async () => {
+      put("desk-c/one.md", text("11111111-0000-4000-8000-000000000004"));
+      await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b"] });
+      expect((await db.select().from(meeting))[0]!.sourceMachine).toBe("desk-a");
+    });
+
+    it("keeps the same Yogurt id on two machines as two meetings", async () => {
+      const t = text("11111111-0000-4000-8000-000000000005");
+      put("desk-b/same.md", t);
+      put("desk-c/same.md", t);
+      await scanOnce(dir, db, "desk-a", new Map(), { machineFolders: ["desk-b", "desk-c"] });
+      const rows = await db.select().from(meeting);
+      expect(rows.map((m) => m.sourceMachine).sort()).toEqual(["desk-b", "desk-c"]);
+    });
+  });
 });

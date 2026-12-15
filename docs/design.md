@@ -167,3 +167,8 @@ Replaces options (a)/(b) in section 3.
 - `reset-password` also deletes that user's sessions. `/admin` stays on the same page after creating an invite, because the link is shown only once.
 - Demo mode (`npm run demo`) skips the login, since its database is in memory.
 
+## Build notes (slice 2)
+- `MACHINE_FOLDERS` (env, or `machineFolders` in the config file) lists top-level subfolders of the transcripts folder; each name is one machine. A file at any depth under a listed folder is stored with that folder's name as `source_machine`. Everything else, including files in the top folder, keeps `MACHINE_NAME`, so existing meetings are not duplicated.
+- Names are checked at startup: letters, digits, dash, underscore; anything else stops the program with a clear message. Empty by default.
+- Meetings stay unique on (machine, Yogurt id), so the same id on two machines gives two meetings.
+- The meeting list and the meeting page show the machine at the end of the small grey line. Search is unchanged.

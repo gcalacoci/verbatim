@@ -21,7 +21,7 @@ async function main(cmd: string | undefined): Promise<void> {
   } else if (cmd === "scan") {
     const cfg = loadAppConfig();
     const { db, close } = connect(process.env);
-    const counts = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, new Map(), { log: console.error });
+    const counts = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, new Map(), { log: console.error, machineFolders: cfg.machineFolders });
     await close();
     console.log(JSON.stringify(counts));
     if (counts.failed > 0) process.exitCode = 1;
@@ -35,7 +35,7 @@ async function main(cmd: string | undefined): Promise<void> {
       if (running) return; // a slow share must not stack up scans
       running = true;
       try {
-        const c = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, state, { log: console.error });
+        const c = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, state, { log: console.error, machineFolders: cfg.machineFolders });
         if (c.new || c.changed || c.failed) console.log(`scan: ${JSON.stringify(c)}`);
       } catch (err) {
         console.error(`scan failed: ${(err as Error).message}`);

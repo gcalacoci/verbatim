@@ -155,6 +155,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
           id: meeting.id,
           title: meeting.title,
           started_at: meeting.startedAt,
+          machine: meeting.sourceMachine,
           last_ms: sql<string | number | null>`(${meeting.transcript}->-1->>'start_ms')::double precision`,
           speakers: sql<number>`(select count(distinct e->>'speaker') from jsonb_array_elements(${meeting.transcript}) e)::int`,
         })
@@ -171,6 +172,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
           r.started_at ? formatTime(r.started_at, tz) : "",
           formatDuration(r.last_ms === null ? null : Number(r.last_ms)),
           r.speakers > 0 ? plural(r.speakers, "speaker", "speakers") : "",
+          r.machine,
         ].filter(Boolean);
         g.items.push(
           `<li><a class="card" href="/m/${esc(r.id)}"><span class="title">${esc(r.title ?? "(untitled)")}</span><span class="meta">${esc(meta.join(" · "))}</span></a></li>`,
@@ -218,6 +220,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
       formatDateTime(m.startedAt, tz),
       formatDuration(last ? last.start_ms : null),
       speakerCount ? plural(speakerCount, "speaker", "speakers") : "",
+      m.sourceMachine,
     ].filter(Boolean);
 
     const n = counter.n;

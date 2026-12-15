@@ -117,3 +117,9 @@ Ingest and sync must work in both directions: `render(parse(md)) == md`, byte fo
 - Tests: synthetic fixtures (multi-paragraph turns, hour-long calls, missing header fields, unusual characters). A local, never-committed check parses and renders every real exported file and compares hashes only.
 
 Correction to "Impromptu calls": on an impromptu call the speaker labels are only "You" and "Them", so attendees cannot come from them. The attendee list stays empty until Yogurt links a calendar event or the owner names attendees in Yogurt.
+
+## Generic sources (owner, 15/12)
+verbatim is source-neutral. Yogurt is only the first adapter; Zoom was an example, as are Granola or a local whisper transcript. The first implementation ships the Yogurt adapter only.
+- Columns are neutral: `source_machine`, `source_id` (the tool's own id; for tools without one, a hash of the file path), `format` (an open adapter name such as `yogurt-md`, not an enum).
+- Adapter contract: `detect(file)`, `parse(source_text)` to the common fields (started_at, title, attendees, transcript lines), and optional `export(meeting)` for tools that accept imports. Tools without import are read-only sources.
+- No source-specific column, table or branch outside the adapter.

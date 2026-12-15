@@ -152,10 +152,8 @@ Replaces options (a)/(b) in section 3.
 - Registration as in most self-hosted apps: the first account becomes admin; then registration is closed by default and the admin invites with a one-time link or opens it for a while.
 - Passwords hashed with scrypt (built into Node), short lockout after repeated failures; sessions in a secure cookie, stored in Postgres; cross-site request protection on forms.
 - No email: the admin resets a password from the command line. Every page and the search API sit behind the login; only the health check stays open.
-- A sign-in through an outside identity provider can be added later as a second method, linked by email, without changing the users table. Who sees which meetings: still open.
+- A sign-in through an outside identity provider can be added later as a second method, linked by email, without changing the users table.
 
-## Users, personas and handles: decided (owner, 15/12)
-- `user` is a login account; `auth_identity` holds its login methods (provider + subject: password today, an outside provider later). One user has exactly one persona.
-- `persona` is who someone is inside meetings. A persona has many `handle`s, one or more per tool: (tool, handle) is unique, e.g. a recorder's account name, a call tool's email, a calendar email. A persona needs no account: people who only speak in meetings are personas too.
-- Each adapter reports the handles it can see: the owner handle (from the file, or from the scanned folder's config when the export carries none) and speaker or attendee handles. Ingest resolves them through `handle` to personas.
-- A meeting belongs to its owner persona; a user sees the meetings of their persona. An unknown owner handle leaves the meeting unassigned, visible to the admin only, until the admin links the handle to a persona; past and future meetings with that handle then follow.
+## Who sees which meetings: decided (owner, 15/12)
+- For now every logged-in user sees every meeting. Personas, per-tool handles and meeting owners come later, one change at a time.
+- Note for later: Yogurt has no account or user id. The microphone side is always "You", other speakers are the names the call window showed, and only calendar meetings carry attendee emails. The export folder is the only owner signal that works for every file.

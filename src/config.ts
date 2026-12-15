@@ -48,6 +48,8 @@ export interface AppConfig extends Config {
   machineName: string;
   port: number;
   scanIntervalSeconds: number;
+  /** IANA zone the web page shows dates and times in. */
+  displayTimezone: string;
 }
 
 function readConfigFile(env: Env): Record<string, unknown> {
@@ -76,8 +78,9 @@ function positiveInt(raw: string | undefined, name: string, fallback: number): n
 
 /**
  * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR, MACHINE_NAME,
- * PORT (default 3000) and SCAN_INTERVAL_SECONDS (default 60). Environment first, then the
- * VERBATIM_CONFIG file keys transcriptsDir, machineName, port, scanIntervalSeconds.
+ * PORT (default 3000), SCAN_INTERVAL_SECONDS (default 60) and DISPLAY_TIMEZONE (default UTC).
+ * Environment first, then the VERBATIM_CONFIG file keys transcriptsDir, machineName, port,
+ * scanIntervalSeconds, displayTimezone.
  */
 export function loadAppConfig(env: Env = process.env): AppConfig {
   const base = loadConfig(env);
@@ -86,8 +89,15 @@ export function loadAppConfig(env: Env = process.env): AppConfig {
   if (!transcriptsDir) throw new Error("TRANSCRIPTS_DIR is not set (or \"transcriptsDir\" in the VERBATIM_CONFIG file).");
   const machineName = pick(env, "MACHINE_NAME", file, "machineName");
   if (!machineName) throw new Error("MACHINE_NAME is not set (or \"machineName\" in the VERBATIM_CONFIG file).");
+  const displayTimezone = pick(env, "DISPLAY_TIMEZONE", file, "displayTimezone") ?? "UTC";
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: displayTimezone });
+  } catch {
+    throw new Error(`DISPLAY_TIMEZONE "${displayTimezone}" is not a known time zone (use a name like Europe/Rome).`);
+  }
   return {
     ...base,
+    displayTimezone,
     transcriptsDir,
     machineName,
     port: positiveInt(pick(env, "PORT", file, "port"), "PORT", 3000),

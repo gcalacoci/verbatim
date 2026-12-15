@@ -43,7 +43,7 @@ async function main(cmd: string | undefined): Promise<void> {
     };
     void tick();
     setInterval(tick, cfg.scanIntervalSeconds * 1000);
-    serve({ fetch: createApp(db).fetch, port: cfg.port });
+    serve({ fetch: createApp(db, { timezone: cfg.displayTimezone }).fetch, port: cfg.port });
     console.log(`listening on port ${cfg.port}`);
   } else {
     console.error("usage: verbatim <migrate|scan|serve>");

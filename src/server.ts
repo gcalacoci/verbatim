@@ -2,35 +2,47 @@ import { desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Db } from "./ingest.js";
 import { meeting } from "./db/schema.js";
-
-const esc = (s: unknown) =>
-  String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+import type { TranscriptLine } from "./adapters/types.js";
+import { CSS } from "./style.js";
+import {
+  clock,
+  dayKey,
+  esc,
+  formatDateTime,
+  formatDay,
+  formatDuration,
+  formatTime,
+  highlightHtml,
+  makeSnippet,
+  markRanges,
+  plainText,
+  renderSummary,
+  searchRegex,
+  speakerHue,
+  type HitCounter,
+} from "./view.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const STYLE =
-  "body{font:16px/1.5 system-ui,sans-serif;max-width:48rem;margin:1rem auto;padding:0 1rem}" +
-  "li{margin:.4rem 0}small{color:#555}pre{white-space:pre-wrap;font:inherit}" +
-  "input[name=q]{width:70%;padding:.3rem}";
-
-function page(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body>${body}</body></html>`;
+export interface AppOptions {
+  /** IANA zone for every date and time shown. Default UTC. */
+  timezone?: string;
+  /** Demo only: lets ?theme=dark|light force a theme, for screenshots. */
+  demo?: boolean;
 }
 
-const fmtDate = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "no date");
+function page(title: string, header: string, body: string, theme?: string): string {
+  const attr = theme ? ` data-theme="${theme}"` : "";
+  return (
+    `<!doctype html><html lang="en"${attr}><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>` +
+    `<link rel="stylesheet" href="/style.css"></head><body>${header}<main>${body}</main></body></html>`
+  );
+}
 
-function clock(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const ss = String(s).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+function searchForm(action: string, q: string, label: string): string {
+  return `<form class="search" method="get" action="${esc(action)}" role="search"><input name="q" type="search" value="${esc(q)}" placeholder="${esc(label)}" aria-label="${esc(label)}"><button>Search</button></form>`;
 }
 
 interface Hit {
@@ -38,48 +50,72 @@ interface Hit {
   title: string | null;
   started_at: Date | null;
   format: string;
-  snippet?: string;
-  rank?: number;
+  snippet: string;
+  /** [start, end) offsets into snippet, UTF-16 code units. */
+  matches: [number, number][];
+  rank: number;
 }
+
+const asList = (rows: unknown): Record<string, unknown>[] =>
+  (Array.isArray(rows) ? rows : (rows as { rows: unknown[] }).rows) as Record<string, unknown>[];
+
+const asJson = <T>(v: unknown, fallback: T): T => {
+  if (typeof v === "string") {
+    try {
+      return JSON.parse(v) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return (v ?? fallback) as T;
+};
 
 async function search(db: Db, q: string, limit = 50): Promise<Hit[]> {
   if (!q.trim()) return [];
   const query = sql`websearch_to_tsquery('simple', ${q})`;
   const rows = await db.execute(sql`
-    select id, title, started_at, format,
-      ts_rank(fts, ${query}) as rank,
-      ts_headline('simple',
-        coalesce(title, '') || ' | ' || summary_md || ' | ' || my_notes_md || ' | ' || search_text,
-        ${query}, 'StartSel=[[, StopSel=]], MaxWords=25, MinWords=8, MaxFragments=1') as snippet
+    select id, title, started_at, format, transcript, summary_md, my_notes_md,
+      ts_rank(fts, ${query}) as rank
     from meeting
     where fts @@ ${query}
     order by rank desc, started_at desc nulls last
     limit ${limit}`);
-  const list = (Array.isArray(rows) ? rows : (rows as { rows: unknown[] }).rows) as Record<string, unknown>[];
-  return list.map((r) => ({
-    id: String(r.id),
-    title: (r.title as string | null) ?? null,
-    started_at: r.started_at ? new Date(r.started_at as string | Date) : null,
-    format: String(r.format),
-    snippet: String(r.snippet ?? ""),
-    rank: Number(r.rank),
-  }));
+  const re = searchRegex(q);
+  return asList(rows).map((r) => {
+    const turns = asJson<TranscriptLine[]>(r.transcript, []);
+    const sources = [
+      ...turns.map((t) => t.text),
+      plainText(String(r.summary_md ?? "")),
+      plainText(String(r.my_notes_md ?? "")),
+    ];
+    const from = re ? sources.find((s) => s.search(re) >= 0) : undefined;
+    const snip = from === undefined ? { text: "", matches: [] as [number, number][] } : makeSnippet(from, re);
+    return {
+      id: String(r.id),
+      title: (r.title as string | null) ?? null,
+      started_at: r.started_at ? new Date(r.started_at as string | Date) : null,
+      format: String(r.format),
+      snippet: snip.text,
+      matches: snip.matches,
+      rank: Number(r.rank),
+    };
+  });
 }
 
-function meetingItem(h: Hit): string {
-  return `<li><a href="/m/${esc(h.id)}">${esc(h.title ?? "(untitled)")}</a> <small>${esc(fmtDate(h.started_at))} &middot; ${esc(h.format)}</small>${
-    h.snippet ? `<br><small>${esc(h.snippet)}</small>` : ""
-  }</li>`;
-}
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The read-only web view. Server-rendered, no scripts, no outside resources; every value is escaped. */
-export function createApp(db: Db): Hono {
+/** The read-only web view. Server-rendered, no external resources; every value is escaped. */
+export function createApp(db: Db, opts: AppOptions = {}): Hono {
   const app = new Hono();
+  const tz = opts.timezone ?? "UTC";
+  const themeOf = (q: string | undefined) => (opts.demo && (q === "dark" || q === "light") ? q : undefined);
 
   app.get("/healthz", async (c) => {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(meeting);
     return c.json({ ok: true, meetings: row?.n ?? 0 });
   });
+
+  app.get("/style.css", (c) => c.body(CSS, 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));
 
   app.get("/api/search", async (c) => {
     const hits = await search(db, c.req.query("q") ?? "");
@@ -88,42 +124,120 @@ export function createApp(db: Db): Hono {
 
   app.get("/", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
-    const form = `<form method="get" action="/"><input name="q" type="search" value="${esc(q)}" placeholder="Search meetings" aria-label="Search"> <button>Search</button></form>`;
-    let list: Hit[];
-    let heading: string;
+    const theme = themeOf(c.req.query("theme"));
+    const header = `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${searchForm("/", q, "Search meetings")}</div></header>`;
+    let body: string;
+
     if (q) {
-      list = await search(db, q);
-      heading = `${list.length} result${list.length === 1 ? "" : "s"} for ${esc(q)}`;
+      const re = searchRegex(q);
+      const hits = await search(db, q);
+      const href = (id: string) => `/m/${esc(id)}?q=${esc(encodeURIComponent(q))}#hit-1`;
+      const cards = hits
+        .map(
+          (h) =>
+            `<li><a class="card" href="${href(h.id)}"><span class="title">${highlightHtml(esc(h.title ?? "(untitled)"), re)}</span>` +
+            `<span class="meta">${esc(formatDateTime(h.started_at, tz))}</span>` +
+            (h.snippet ? `<span class="snippet">${markRanges(h.snippet, h.matches)}</span>` : "") +
+            `</a></li>`,
+        )
+        .join("");
+      body =
+        `<h1>${plural(hits.length, "result", "results")} for &ldquo;${esc(q)}&rdquo;</h1>` +
+        (hits.length ? `<ul class="cards">${cards}</ul>` : `<p class="empty">Nothing found.</p>`);
     } else {
       const rows = await db
-        .select({ id: meeting.id, title: meeting.title, started_at: meeting.startedAt, format: meeting.format })
+        .select({
+          id: meeting.id,
+          title: meeting.title,
+          started_at: meeting.startedAt,
+          last_ms: sql<string | number | null>`(${meeting.transcript}->-1->>'start_ms')::double precision`,
+          speakers: sql<number>`(select count(distinct e->>'speaker') from jsonb_array_elements(${meeting.transcript}) e)::int`,
+        })
         .from(meeting)
         .orderBy(sql`${meeting.startedAt} desc nulls last`, desc(meeting.firstSeenAt))
         .limit(500);
-      list = rows;
-      heading = "Meetings";
+
+      const groups = new Map<string, { label: string; items: string[] }>();
+      for (const r of rows) {
+        const key = r.started_at ? dayKey(r.started_at, tz) : "none";
+        let g = groups.get(key);
+        if (!g) groups.set(key, (g = { label: r.started_at ? formatDay(r.started_at, tz) : "No date", items: [] }));
+        const meta = [
+          r.started_at ? formatTime(r.started_at, tz) : "",
+          formatDuration(r.last_ms === null ? null : Number(r.last_ms)),
+          r.speakers > 0 ? plural(r.speakers, "speaker", "speakers") : "",
+        ].filter(Boolean);
+        g.items.push(
+          `<li><a class="card" href="/m/${esc(r.id)}"><span class="title">${esc(r.title ?? "(untitled)")}</span><span class="meta">${esc(meta.join(" · "))}</span></a></li>`,
+        );
+      }
+      body = groups.size
+        ? [...groups.values()].map((g) => `<h2 class="day">${esc(g.label)}</h2><ul class="cards">${g.items.join("")}</ul>`).join("")
+        : `<p class="empty">No meetings yet.</p>`;
     }
-    const items = list.length ? `<ul>${list.map(meetingItem).join("")}</ul>` : "<p>Nothing here.</p>";
-    return c.html(page("verbatim", `<h1>verbatim</h1>${form}<h2>${heading}</h2>${items}`));
+    return c.html(page("verbatim", header, body, theme));
   });
 
   app.get("/m/:id", async (c) => {
+    const theme = themeOf(c.req.query("theme"));
+    const notFound = () =>
+      c.html(page("Not found", `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a></div></header>`, "<p>No such meeting.</p>", theme), 404);
     const id = c.req.param("id");
-    if (!UUID.test(id)) return c.html(page("Not found", "<p>No such meeting.</p>"), 404);
+    if (!UUID.test(id)) return notFound();
     const [m] = await db.select().from(meeting).where(eq(meeting.id, id));
-    if (!m) return c.html(page("Not found", "<p>No such meeting.</p>"), 404);
+    if (!m) return notFound();
+
+    const q = (c.req.query("q") ?? "").trim();
+    const re = searchRegex(q);
+    const counter: HitCounter = { n: 0 };
+
+    // Document order decides the hit numbers: summary first, then the turns.
+    const summaryHtml = m.summaryMd.trim() ? renderSummary(m.summaryMd, re, counter) : "";
+    // A summary made of ## sections names itself; a bare one gets a heading.
+    const summary = summaryHtml && !summaryHtml.includes("<details") ? `<h2>Summary</h2>${summaryHtml}` : summaryHtml;
     const turns = m.transcript
-      .map(
-        (t) =>
-          `<p><strong>${esc(m.speakers[t.speaker] ?? t.speaker)}</strong> <small>${esc(clock(t.start_ms))}</small><br>${esc(t.text).replace(/\n/g, "<br>")}</p>`,
-      )
+      .map((t, i) => {
+        const name = m.speakers[t.speaker] ?? t.speaker;
+        const text = highlightHtml(esc(t.text), re, counter).replace(/\n/g, "<br>");
+        return (
+          `<article class="turn" id="t-${i}" style="--h:${speakerHue(t.speaker)}">` +
+          `<div class="turn-head"><span class="chip">${esc(name)}</span><a class="ts" href="#t-${i}">${esc(clock(t.start_ms))}</a></div>` +
+          `<p>${text}</p></article>`
+        );
+      })
       .join("");
+
+    const last = m.transcript.at(-1);
+    const speakerCount = new Set(m.transcript.map((t) => m.speakers[t.speaker] ?? t.speaker)).size;
+    const meta = [
+      formatDateTime(m.startedAt, tz),
+      formatDuration(last ? last.start_ms : null),
+      speakerCount ? plural(speakerCount, "speaker", "speakers") : "",
+    ].filter(Boolean);
+
+    const n = counter.n;
+    let matchBar = "";
+    let script = "";
+    if (q) {
+      const links = Array.from({ length: n }, (_, i) => `<a href="#hit-${i + 1}">${i + 1}</a>`).join("");
+      matchBar =
+        `<div class="matches"><span class="count">${plural(n, "match", "matches")}</span>` +
+        (n ? `<a class="nav" data-nav="prev" href="#hit-${n}" aria-label="Previous match">&uarr;</a><a class="nav" data-nav="next" href="#hit-1" aria-label="Next match">&darr;</a>` : "") +
+        (n ? `<details class="hitlist"><summary>All</summary><div class="links">${links}</div></details>` : "") +
+        `<a href="/m/${esc(id)}">Clear</a></div>`;
+      if (n) {
+        // Optional: prev/next follow the current hit. Without it the links jump to the last and first hit.
+        script = `<script>(function(){var n=${n};function cur(){var m=/hit-(\\d+)/.exec(location.hash);return m?+m[1]:0}document.querySelectorAll("[data-nav]").forEach(function(a){a.addEventListener("click",function(e){e.preventDefault();var c=cur(),t=a.dataset.nav==="next"?(c%n)+1:(c<=1?n:c-1);location.hash="hit-"+t})})})()</script>`;
+      }
+    }
+
+    const header =
+      `<header class="bar"><div class="bar-row"><a class="brand" href="/">&larr; All</a>${searchForm(`/m/${id}`, q, "Search this meeting")}</div>${matchBar}</header>`;
     const body =
-      `<p><a href="/">&larr; All meetings</a></p><h1>${esc(m.title ?? "(untitled)")}</h1>` +
-      `<p><small>${esc(fmtDate(m.startedAt))} &middot; ${esc(m.format)}</small></p>` +
-      (m.summaryMd ? `<h2>Summary</h2><pre>${esc(m.summaryMd)}</pre>` : "") +
-      `<h2>Transcript</h2>${turns || "<p>No transcript.</p>"}`;
-    return c.html(page(m.title ?? "Meeting", body));
+      `<h1>${esc(m.title ?? "(untitled)")}</h1><p class="lead">${esc(meta.join(" · "))}</p>` +
+      summary +
+      `<h2>Transcript</h2>${turns || `<p class="empty">No transcript.</p>`}${script}`;
+    return c.html(page(m.title ?? "Meeting", header, body, theme));
   });
 
   return app;

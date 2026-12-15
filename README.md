@@ -8,7 +8,7 @@ Collects meeting transcripts from tools like Yogurt and Zoom through adapters. E
 Needs Node 22+ and a Postgres 14+ database.
 
 Settings come from the environment, or from a JSON file named by `VERBATIM_CONFIG`
-(keys `databaseUrl`, `transcriptsDir`, `machineName`, `port`, `scanIntervalSeconds`). The environment wins.
+(keys `databaseUrl`, `transcriptsDir`, `machineName`, `port`, `scanIntervalSeconds`, `displayTimezone`). The environment wins.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -17,6 +17,7 @@ Settings come from the environment, or from a JSON file named by `VERBATIM_CONFI
 | `MACHINE_NAME` | Label stored with every meeting from this folder | required for `scan` and `serve` |
 | `PORT` | Web server port | 3000 |
 | `SCAN_INTERVAL_SECONDS` | Seconds between folder scans | 60 |
+| `DISPLAY_TIMEZONE` | Time zone for dates and times on the web page, e.g. `Europe/Rome` | UTC |
 
 ```
 npm install
@@ -27,3 +28,5 @@ node dist/main.js serve     # migrate, then web server plus a scan every interva
 ```
 
 The web page lists meetings and searches them; `/api/search?q=` returns JSON and `/healthz` reports the count.
+
+`npm run demo` starts the page on an in-memory database loaded with the synthetic test fixtures (`PORT` sets the port); add `?theme=dark` to force a theme there.

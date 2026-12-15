@@ -57,6 +57,7 @@ describe("loadAppConfig", () => {
       machineName: "machine-a",
       port: 3000,
       scanIntervalSeconds: 60,
+      displayTimezone: "UTC",
     });
   });
 
@@ -82,5 +83,12 @@ describe("loadAppConfig", () => {
   it("rejects a bad port or interval", () => {
     expect(() => loadAppConfig({ ...base, PORT: "abc" })).toThrow(/PORT/);
     expect(() => loadAppConfig({ ...base, SCAN_INTERVAL_SECONDS: "0" })).toThrow(/SCAN_INTERVAL_SECONDS/);
+  });
+
+  it("reads DISPLAY_TIMEZONE from the environment or the file, and rejects an unknown zone", () => {
+    expect(loadAppConfig({ ...base, DISPLAY_TIMEZONE: "Europe/Rome" }).displayTimezone).toBe("Europe/Rome");
+    const p = tmpConfig('{"databaseUrl":"postgres://f@example.com/v","displayTimezone":"Asia/Tokyo"}');
+    expect(loadAppConfig({ VERBATIM_CONFIG: p, TRANSCRIPTS_DIR: "/x", MACHINE_NAME: "m" }).displayTimezone).toBe("Asia/Tokyo");
+    expect(() => loadAppConfig({ ...base, DISPLAY_TIMEZONE: "Mars/Olympus" })).toThrow(/DISPLAY_TIMEZONE/);
   });
 });

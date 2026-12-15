@@ -50,6 +50,10 @@ export interface AppConfig extends Config {
   scanIntervalSeconds: number;
   /** IANA zone the web page shows dates and times in. */
   displayTimezone: string;
+  /** Secure flag on the login cookies. */
+  cookieSecure: boolean;
+  /** How long a login lasts. */
+  sessionDays: number;
 }
 
 function readConfigFile(env: Env): Record<string, unknown> {
@@ -78,9 +82,10 @@ function positiveInt(raw: string | undefined, name: string, fallback: number): n
 
 /**
  * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR, MACHINE_NAME,
- * PORT (default 3000), SCAN_INTERVAL_SECONDS (default 60) and DISPLAY_TIMEZONE (default UTC).
+ * PORT (default 3000), SCAN_INTERVAL_SECONDS (default 60), DISPLAY_TIMEZONE (default UTC),
+ * COOKIE_SECURE (default true) and SESSION_DAYS (default 30, at most 365).
  * Environment first, then the VERBATIM_CONFIG file keys transcriptsDir, machineName, port,
- * scanIntervalSeconds, displayTimezone.
+ * scanIntervalSeconds, displayTimezone, cookieSecure, sessionDays.
  */
 export function loadAppConfig(env: Env = process.env): AppConfig {
   const base = loadConfig(env);
@@ -95,9 +100,17 @@ export function loadAppConfig(env: Env = process.env): AppConfig {
   } catch {
     throw new Error(`DISPLAY_TIMEZONE "${displayTimezone}" is not a known time zone (use a name like Europe/Rome).`);
   }
+  const secureRaw = pick(env, "COOKIE_SECURE", file, "cookieSecure")?.toLowerCase();
+  if (secureRaw !== undefined && !["true", "false", "1", "0"].includes(secureRaw)) {
+    throw new Error(`COOKIE_SECURE must be true or false, got "${secureRaw}".`);
+  }
+  const sessionDays = positiveInt(pick(env, "SESSION_DAYS", file, "sessionDays"), "SESSION_DAYS", 30);
+  if (sessionDays > 365) throw new Error(`SESSION_DAYS must be 365 or less, got "${sessionDays}".`);
   return {
     ...base,
     displayTimezone,
+    cookieSecure: secureRaw === undefined ? true : secureRaw === "true" || secureRaw === "1",
+    sessionDays,
     transcriptsDir,
     machineName,
     port: positiveInt(pick(env, "PORT", file, "port"), "PORT", 3000),

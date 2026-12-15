@@ -1,5 +1,6 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { headerTools, mountAuth, type AppEnv } from "./login.js";
 import type { Db } from "./ingest.js";
 import { meeting } from "./db/schema.js";
 import type { TranscriptLine } from "./adapters/types.js";
@@ -15,6 +16,7 @@ import {
   highlightHtml,
   makeSnippet,
   markRanges,
+  page,
   plainText,
   renderSummary,
   searchRegex,
@@ -29,16 +31,12 @@ export interface AppOptions {
   timezone?: string;
   /** Demo only: lets ?theme=dark|light force a theme, for screenshots. */
   demo?: boolean;
-}
-
-function page(title: string, header: string, body: string, theme?: string): string {
-  const attr = theme ? ` data-theme="${theme}"` : "";
-  return (
-    `<!doctype html><html lang="en"${attr}><head><meta charset="utf-8">` +
-    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>` +
-    `<link rel="stylesheet" href="/style.css"></head><body>${header}<main>${body}</main></body></html>`
-  );
+  /** The clock; tests pass a fake one. */
+  now?: () => Date;
+  /** Secure flag on the cookies. Default true; false only for plain http on a trusted network. */
+  cookieSecure?: boolean;
+  /** Session lifetime in days. Default 30. */
+  sessionDays?: number;
 }
 
 function searchForm(action: string, q: string, label: string): string {
@@ -105,9 +103,16 @@ async function search(db: Db, q: string, limit = 50): Promise<Hit[]> {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The read-only web view. Server-rendered, no external resources; every value is escaped. */
-export function createApp(db: Db, opts: AppOptions = {}): Hono {
-  const app = new Hono();
+export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
   const tz = opts.timezone ?? "UTC";
+  mountAuth(app, db, {
+    now: opts.now ?? (() => new Date()),
+    cookieSecure: opts.cookieSecure ?? true,
+    sessionDays: opts.sessionDays ?? 30,
+    timezone: tz,
+    disabled: opts.demo === true,
+  });
   const themeOf = (q: string | undefined) => (opts.demo && (q === "dark" || q === "light") ? q : undefined);
 
   app.get("/healthz", async (c) => {
@@ -125,7 +130,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono {
   app.get("/", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
     const theme = themeOf(c.req.query("theme"));
-    const header = `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${searchForm("/", q, "Search meetings")}</div></header>`;
+    const header = `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${searchForm("/", q, "Search meetings")}${headerTools(c)}</div></header>`;
     let body: string;
 
     if (q) {
@@ -181,7 +186,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono {
   app.get("/m/:id", async (c) => {
     const theme = themeOf(c.req.query("theme"));
     const notFound = () =>
-      c.html(page("Not found", `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a></div></header>`, "<p>No such meeting.</p>", theme), 404);
+      c.html(page("Not found", `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${headerTools(c)}</div></header>`, "<p>No such meeting.</p>", theme), 404);
     const id = c.req.param("id");
     if (!UUID.test(id)) return notFound();
     const [m] = await db.select().from(meeting).where(eq(meeting.id, id));
@@ -232,7 +237,7 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono {
     }
 
     const header =
-      `<header class="bar"><div class="bar-row"><a class="brand" href="/">&larr; All</a>${searchForm(`/m/${id}`, q, "Search this meeting")}</div>${matchBar}</header>`;
+      `<header class="bar"><div class="bar-row"><a class="brand" href="/">&larr; All</a>${searchForm(`/m/${id}`, q, "Search this meeting")}${headerTools(c)}</div>${matchBar}</header>`;
     const body =
       `<h1>${esc(m.title ?? "(untitled)")}</h1><p class="lead">${esc(meta.join(" · "))}</p>` +
       summary +

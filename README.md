@@ -8,7 +8,7 @@ Collects meeting transcripts from tools like Yogurt and Zoom through adapters. E
 Needs Node 22+ and a Postgres 14+ database.
 
 Settings come from the environment, or from a JSON file named by `VERBATIM_CONFIG`
-(keys `databaseUrl`, `transcriptsDir`, `machineName`, `port`, `scanIntervalSeconds`, `displayTimezone`). The environment wins.
+(keys `databaseUrl`, `transcriptsDir`, `machineName`, `port`, `scanIntervalSeconds`, `displayTimezone`, `cookieSecure`, `sessionDays`). The environment wins.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -18,6 +18,8 @@ Settings come from the environment, or from a JSON file named by `VERBATIM_CONFI
 | `PORT` | Web server port | 3000 |
 | `SCAN_INTERVAL_SECONDS` | Seconds between folder scans | 60 |
 | `DISPLAY_TIMEZONE` | Time zone for dates and times on the web page, e.g. `Europe/Rome` | UTC |
+| `COOKIE_SECURE` | `true` or `false`. Login cookies carry the Secure flag, so browsers send them only over https. Set `false` only for plain http on a network you trust | true |
+| `SESSION_DAYS` | How many days a login lasts (1 to 365) | 30 |
 
 ```
 npm install
@@ -25,7 +27,20 @@ npm run build
 node dist/main.js migrate   # create or update the tables
 node dist/main.js scan      # one scan, prints counts as JSON
 node dist/main.js serve     # migrate, then web server plus a scan every interval
+node dist/main.js list-users                 # one line per account: name, role, created, lock
+node dist/main.js reset-password <username>  # reads the new password from stdin, clears the lockout
 ```
+
+### Accounts
+
+Every page and `/api/search` need a login; only `/healthz` is open. The first account to register becomes the admin.
+After that registration is closed. The admin (page `/admin`) creates a one-time invite link, valid for 7 days, or opens
+registration for 24 hours and closes it again. Passwords are at least 10 characters. Five wrong passwords in a row lock
+the account for 15 minutes.
+
+There is no email: if someone forgets a password, run `reset-password` on the server. It asks for the new password
+without echo on a terminal, or reads one line when piped (`printf '%s\n' "$PW" | node dist/main.js reset-password ana`).
+It also ends that user's open sessions. If you serve the page over plain http, set `COOKIE_SECURE=false`, or the browser will not keep the login.
 
 The web page lists meetings and searches them; `/api/search?q=` returns JSON and `/healthz` reports the count.
 

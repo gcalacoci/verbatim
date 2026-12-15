@@ -10,6 +10,17 @@ export const esc = (s: unknown) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+/** One whole HTML page: header and body are already escaped HTML, the title is escaped here. */
+export function page(title: string, header: string, body: string, theme?: string): string {
+  const attr = theme ? ` data-theme="${theme}"` : "";
+  return (
+    `<!doctype html><html lang="en"${attr}><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta name="color-scheme" content="light dark"><title>${esc(title)}</title>` +
+    `<link rel="stylesheet" href="/style.css"></head><body>${header}<main>${body}</main></body></html>`
+  );
+}
+
 // ---- time -----------------------------------------------------------------------------------
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

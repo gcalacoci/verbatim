@@ -3,15 +3,18 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { meeting } from "../src/db/schema.js";
 import { ingestFile } from "../src/ingest.js";
 import { createApp } from "../src/server.js";
-import { freshDb, readFixture } from "./helpers.js";
+import { freshDb, loginVia, readFixture, registerVia, withCookie } from "./helpers.js";
 
 let db: Awaited<ReturnType<typeof freshDb>>;
-let app: ReturnType<typeof createApp>;
-let rome: ReturnType<typeof createApp>;
+let app: ReturnType<typeof withCookie>;
+let rome: ReturnType<typeof withCookie>;
 beforeAll(async () => {
   db = await freshDb();
-  app = createApp(db);
-  rome = createApp(db, { timezone: "Europe/Rome" });
+  const plain = createApp(db);
+  const zoned = createApp(db, { timezone: "Europe/Rome" });
+  const { cookie } = await registerVia(plain, "reader.one"); // first user; the same account works on both apps
+  app = withCookie(plain, cookie);
+  rome = withCookie(zoned, (await loginVia(zoned, "reader.one")).cookie);
 });
 beforeEach(async () => {
   await db.execute(sql`truncate meeting_version, meeting cascade`);

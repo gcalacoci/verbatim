@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { loadAppConfig, loadConfig } from "./config.js";
+import { listUsers, resetPassword } from "./auth.js";
 import { connect } from "./db/connect.js";
+import { readPassword } from "./prompt.js";
 import { scanOnce, type ScanState } from "./scan.js";
 import { createApp } from "./server.js";
 
@@ -43,10 +45,40 @@ async function main(cmd: string | undefined): Promise<void> {
     };
     void tick();
     setInterval(tick, cfg.scanIntervalSeconds * 1000);
-    serve({ fetch: createApp(db, { timezone: cfg.displayTimezone }).fetch, port: cfg.port });
+    serve({ fetch: createApp(db, { timezone: cfg.displayTimezone, cookieSecure: cfg.cookieSecure, sessionDays: cfg.sessionDays }).fetch, port: cfg.port });
     console.log(`listening on port ${cfg.port}`);
+  } else if (cmd === "list-users") {
+    loadConfig(process.env);
+    const { db, close } = connect(process.env);
+    try {
+      for (const u of await listUsers(db)) {
+        const locked = u.lockedUntil && u.lockedUntil > new Date() ? ` locked until ${u.lockedUntil.toISOString()}` : "";
+        console.log(`${u.username}\t${u.isAdmin ? "admin" : "user"}\t${u.createdAt.toISOString()}${locked}`);
+      }
+    } finally {
+      await close();
+    }
+  } else if (cmd === "reset-password") {
+    const name = process.argv[3];
+    if (!name) {
+      console.error("usage: verbatim reset-password <username>   (the new password is read from stdin)");
+      process.exitCode = 2;
+      return;
+    }
+    loadConfig(process.env);
+    const password = await readPassword("New password: ");
+    const { db, close } = connect(process.env);
+    try {
+      if (await resetPassword(db, name, password)) console.log(`password reset for ${name.trim().toLowerCase()}; lockout cleared`);
+      else {
+        console.error(`no such user: ${name}`);
+        process.exitCode = 1;
+      }
+    } finally {
+      await close();
+    }
   } else {
-    console.error("usage: verbatim <migrate|scan|serve>");
+    console.error("usage: verbatim <migrate|scan|serve|list-users|reset-password <username>>");
     process.exitCode = 2;
   }
 }

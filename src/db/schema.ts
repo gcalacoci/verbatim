@@ -2,8 +2,10 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   customType,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -64,3 +66,52 @@ export const meetingVersion = pgTable("meeting_version", {
   seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
   sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
 });
+
+/** An account. Nothing tool-specific lives here; email is empty for now and reserved for a later outside sign-in. */
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Always lower-case (enforced by a check). */
+    username: text("username").notNull().unique(),
+    email: text("email"),
+    passwordHash: text("password_hash").notNull(),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    failedLogins: integer("failed_logins").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (t) => [check("users_username_lower", sql`${t.username} = lower(${t.username})`)],
+);
+
+/** id is the sha256 of the random token held in the cookie; the token itself is never stored. */
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/** One-time registration links. tokenHash is the sha256 of the token shown once to the admin. */
+export const invites = pgTable("invites", {
+  tokenHash: text("token_hash").primaryKey(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** A single row (id 1): registration is open for everyone until this time, or closed when null. */
+export const settings = pgTable(
+  "settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    registrationOpenUntil: timestamp("registration_open_until", { withTimezone: true }),
+  },
+  (t) => [check("settings_single_row", sql`${t.id} = 1`)],
+);

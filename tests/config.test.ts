@@ -91,4 +91,25 @@ describe("loadAppConfig", () => {
     expect(loadAppConfig({ VERBATIM_CONFIG: p, TRANSCRIPTS_DIR: "/x", MACHINE_NAME: "m" }).displayTimezone).toBe("Asia/Tokyo");
     expect(() => loadAppConfig({ ...base, DISPLAY_TIMEZONE: "Mars/Olympus" })).toThrow(/DISPLAY_TIMEZONE/);
   });
+
+  it("reads COOKIE_SECURE (default true) and SESSION_DAYS (default 30), env first, then the file", () => {
+    expect(loadAppConfig(base)).toMatchObject({ cookieSecure: true, sessionDays: 30 });
+    expect(loadAppConfig({ ...base, COOKIE_SECURE: "false", SESSION_DAYS: "7" })).toMatchObject({ cookieSecure: false, sessionDays: 7 });
+    const p = tmpConfig('{"databaseUrl":"postgres://f@example.com/v","cookieSecure":false,"sessionDays":3}');
+    const fromFile = { VERBATIM_CONFIG: p, TRANSCRIPTS_DIR: "/x", MACHINE_NAME: "m" };
+    expect(loadAppConfig(fromFile)).toMatchObject({ cookieSecure: false, sessionDays: 3 });
+    expect(loadAppConfig({ ...fromFile, COOKIE_SECURE: "true" }).cookieSecure).toBe(true);
+    expect(() => loadAppConfig({ ...base, COOKIE_SECURE: "maybe" })).toThrow(/COOKIE_SECURE/);
+    expect(() => loadAppConfig({ ...base, SESSION_DAYS: "0" })).toThrow(/SESSION_DAYS/);
+    expect(() => loadAppConfig({ ...base, SESSION_DAYS: "999" })).toThrow(/SESSION_DAYS/);
+  });
+});
+
+describe("readPassword", () => {
+  it("takes the first line of piped input and drops the line ending", async () => {
+    const { Readable } = await import("node:stream");
+    const { readPassword } = await import("../src/prompt.js");
+    const input = Readable.from(["new-password-123\r\nignored\n"]) as unknown as NodeJS.ReadStream;
+    expect(await readPassword("x", input)).toBe("new-password-123");
+  });
 });

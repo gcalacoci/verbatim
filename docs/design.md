@@ -157,3 +157,13 @@ Replaces options (a)/(b) in section 3.
 ## Who sees which meetings: decided (owner, 15/12)
 - For now every logged-in user sees every meeting. Personas, per-tool handles and meeting owners come later, one change at a time.
 - Note for later: Yogurt has no account or user id. The microphone side is always "You", other speakers are the names the call window showed, and only calendar meetings carry attendee emails. The export folder is the only owner signal that works for every file.
+
+## Build notes (login)
+- Where the design left room: sessions last 30 days (`SESSION_DAYS`, fixed, not extended by use); five failed logins in a row lock an account for 15 minutes and the count restarts after the lock; an invite is valid 7 days; the open-registration window is 24 hours; the minimum password length is 10.
+- Passwords: scrypt (N=16384, r=8, p=1) with a random 16-byte salt, stored as one string that names its own parameters. A login for an unknown name still runs a hash, so the time does not give the name away.
+- Sessions and invites: the cookie and the invite link carry a random 32-byte token; the database keeps only its sha256. The session cookie is `verbatim_session` (HttpOnly, SameSite=Lax, Secure unless `COOKIE_SECURE=false`).
+- Cross-site protection: every POST must carry a form token, and a POST whose Origin header names another site is refused. Logged-in forms use a token derived from the session token; login and register use a random cookie that must match the hidden field.
+- Users keep a nullable `email` column, unused for now, for a later outside sign-in.
+- `reset-password` also deletes that user's sessions. `/admin` stays on the same page after creating an invite, because the link is shown only once.
+- Demo mode (`npm run demo`) skips the login, since its database is in memory.
+

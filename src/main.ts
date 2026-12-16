@@ -20,8 +20,14 @@ async function main(cmd: string | undefined): Promise<void> {
     console.log("migrations applied");
   } else if (cmd === "scan") {
     const cfg = loadAppConfig();
+    const dir = cfg.transcriptsDir;
+    if (!dir) {
+      console.error("scan needs TRANSCRIPTS_DIR, which is not set (the folder import is optional).");
+      process.exitCode = 1;
+      return;
+    }
     const { db, close } = connect(process.env);
-    const counts = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, new Map(), { log: console.error });
+    const counts = await scanOnce(dir, db, cfg.machineName, new Map(), { log: console.error });
     await close();
     console.log(JSON.stringify(counts));
     if (counts.failed > 0) process.exitCode = 1;
@@ -29,13 +35,17 @@ async function main(cmd: string | undefined): Promise<void> {
     const cfg = loadAppConfig();
     const { db } = connect(process.env);
     await migrate(db, { migrationsFolder });
+    const dir = cfg.transcriptsDir;
+    if (dir) startScanLoop(dir);
+    else console.log("folder scan off (TRANSCRIPTS_DIR not set)");
+    function startScanLoop(dir: string): void {
     const state: ScanState = new Map();
     let running = false;
     const tick = async () => {
       if (running) return; // a slow share must not stack up scans
       running = true;
       try {
-        const c = await scanOnce(cfg.transcriptsDir, db, cfg.machineName, state, { log: console.error });
+        const c = await scanOnce(dir, db, cfg.machineName, state, { log: console.error });
         if (c.new || c.changed || c.failed) console.log(`scan: ${JSON.stringify(c)}`);
       } catch (err) {
         console.error(`scan failed: ${(err as Error).message}`);
@@ -45,6 +55,7 @@ async function main(cmd: string | undefined): Promise<void> {
     };
     void tick();
     setInterval(tick, cfg.scanIntervalSeconds * 1000);
+    }
     serve({ fetch: createApp(db, { timezone: cfg.displayTimezone, cookieSecure: cfg.cookieSecure, sessionDays: cfg.sessionDays }).fetch, port: cfg.port });
     console.log(`listening on port ${cfg.port}`);
   } else if (cmd === "list-users") {

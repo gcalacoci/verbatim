@@ -43,8 +43,9 @@ export function loadConfig(env: Env = process.env): Config {
 }
 
 export interface AppConfig extends Config {
-  transcriptsDir: string;
-  /** Stored as source_machine on every meeting this process ingests. */
+  /** Optional shared-folder scan; null means the folder import is off. */
+  transcriptsDir: string | null;
+  /** Stored as source_machine on every meeting this process ingests. Empty when transcriptsDir is null. */
   machineName: string;
   port: number;
   scanIntervalSeconds: number;
@@ -81,7 +82,7 @@ function positiveInt(raw: string | undefined, name: string, fallback: number): n
 }
 
 /**
- * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR, MACHINE_NAME,
+ * Everything scan and serve need: the database (see loadConfig), TRANSCRIPTS_DIR (optional), MACHINE_NAME (required only with TRANSCRIPTS_DIR),
  * PORT (default 3000), SCAN_INTERVAL_SECONDS (default 60), DISPLAY_TIMEZONE (default UTC),
  * COOKIE_SECURE (default true) and SESSION_DAYS (default 30, at most 365).
  * Environment first, then the VERBATIM_CONFIG file keys transcriptsDir, machineName, port,
@@ -91,9 +92,8 @@ export function loadAppConfig(env: Env = process.env): AppConfig {
   const base = loadConfig(env);
   const file = readConfigFile(env);
   const transcriptsDir = pick(env, "TRANSCRIPTS_DIR", file, "transcriptsDir");
-  if (!transcriptsDir) throw new Error("TRANSCRIPTS_DIR is not set (or \"transcriptsDir\" in the VERBATIM_CONFIG file).");
   const machineName = pick(env, "MACHINE_NAME", file, "machineName");
-  if (!machineName) throw new Error("MACHINE_NAME is not set (or \"machineName\" in the VERBATIM_CONFIG file).");
+  if (transcriptsDir && !machineName) throw new Error("MACHINE_NAME is not set (or \"machineName\" in the VERBATIM_CONFIG file).");
   const displayTimezone = pick(env, "DISPLAY_TIMEZONE", file, "displayTimezone") ?? "UTC";
   try {
     new Intl.DateTimeFormat("en-GB", { timeZone: displayTimezone });
@@ -111,8 +111,8 @@ export function loadAppConfig(env: Env = process.env): AppConfig {
     displayTimezone,
     cookieSecure: secureRaw === undefined ? true : secureRaw === "true" || secureRaw === "1",
     sessionDays,
-    transcriptsDir,
-    machineName,
+    transcriptsDir: transcriptsDir ?? null,
+    machineName: machineName ?? "",
     port: positiveInt(pick(env, "PORT", file, "port"), "PORT", 3000),
     scanIntervalSeconds: positiveInt(pick(env, "SCAN_INTERVAL_SECONDS", file, "scanIntervalSeconds"), "SCAN_INTERVAL_SECONDS", 60),
   };

@@ -192,6 +192,7 @@ Identity comes from the token
 - The token is shown once, stored as a hash, and can be revoked.
 - The folder path no longer decides anything.
 - The shared transcripts folder retires once the connector works.
+- Decided (owner, 16/12): the hub's shared-folder import is retired on the live hub; TRANSCRIPTS_DIR is optional.
 
 Yogurt MCP facts (read from Yogurt's source, 15/12)
 - Read tools need the app's "AI apps" setting on.

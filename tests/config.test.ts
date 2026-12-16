@@ -76,8 +76,13 @@ describe("loadAppConfig", () => {
     expect(c).toMatchObject({ transcriptsDir: "/f/in", machineName: "from-env", port: 4000, scanIntervalSeconds: 9 });
   });
 
-  it("requires TRANSCRIPTS_DIR and MACHINE_NAME", () => {
-    expect(() => loadAppConfig({ DATABASE_URL: base.DATABASE_URL, MACHINE_NAME: "m" })).toThrow(/TRANSCRIPTS_DIR/);
+  it("makes the folder scan optional: no TRANSCRIPTS_DIR means transcriptsDir null and no MACHINE_NAME needed", () => {
+    const c = loadAppConfig({ DATABASE_URL: base.DATABASE_URL });
+    expect(c.transcriptsDir).toBeNull();
+    expect(loadAppConfig({ DATABASE_URL: base.DATABASE_URL, MACHINE_NAME: "m" }).transcriptsDir).toBeNull();
+  });
+
+  it("requires MACHINE_NAME when TRANSCRIPTS_DIR is set", () => {
     expect(() => loadAppConfig({ DATABASE_URL: base.DATABASE_URL, TRANSCRIPTS_DIR: "/x" })).toThrow(/MACHINE_NAME/);
   });
 

@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && chmod +x dist/sync/cli.js",
+    "build": "tsc -p tsconfig.build.json && node -e \"if(process.platform!=='win32')require('fs').chmodSync('dist/sync/cli.js',0o755)\"",
     "start": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

@@ -59,6 +59,11 @@ app.all("*", async (c) => {
     h.set("cache-control", "no-store");
     return new Response(res.body, { status: res.status, headers: h });
   }
+  // Demo only: ?theme=light|dark on any page forces a theme, for screenshots.
+  const theme = c.req.query("theme");
+  if ((theme === "light" || theme === "dark") && (res.headers.get("content-type") ?? "").includes("text/html")) {
+    return new Response((await res.text()).replace('<html lang="en"', `<html lang="en" data-theme="${theme}"`), { status: res.status, headers: res.headers });
+  }
   return res;
 });
 serve({ fetch: app.fetch, port: Number(process.env.PORT ?? 3100) });

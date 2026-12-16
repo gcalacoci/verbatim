@@ -1,6 +1,6 @@
 /**
  * The one stylesheet. System fonts, one accent colour, light and dark, no outside resources.
- * Layout: a wide page column (64rem) for lists and tables; the transcript keeps a reading measure.
+ * Layout: a wide page column (72rem) for lists and tables; the transcript keeps a reading measure.
  * Scale: spacing 4/8/12/16/24/32/48 px; type 13/14/16/18/22/28 px.
  */
 export const CSS = `
@@ -93,7 +93,7 @@ h2 { font-size: 1.125rem; line-height: 1.3; margin: var(--s6) 0 var(--s3); }
 p { margin: var(--s3) 0; }
 mark { background: var(--mark); color: var(--mark-fg); border-radius: 3px; padding: 0 .1em; }
 mark:target { outline: 2px solid var(--accent); }
-main { max-width: 64rem; margin: 0 auto; padding: 0 var(--s5) var(--s7); }
+main { max-width: 72rem; margin: 0 auto; padding: 0 var(--s5) var(--s7); }
 
 /* ---- header ---- */
 .bar {
@@ -104,7 +104,7 @@ main { max-width: 64rem; margin: 0 auto; padding: 0 var(--s5) var(--s7); }
   border-bottom: 1px solid var(--line);
 }
 .bar-row, .matches {
-  max-width: 64rem;
+  max-width: 72rem;
   margin: 0 auto;
   padding: var(--s2) var(--s5);
   display: flex;
@@ -228,7 +228,6 @@ details > summary { cursor: pointer; font-weight: 600; min-height: 40px; display
   margin: 0;
   padding: var(--s3) 0;
   border-bottom: 1px solid var(--line);
-  max-width: 56rem;
 }
 .turn:target { background: var(--accent-soft); border-radius: var(--radius-sm); }
 .turn-head { display: contents; }
@@ -294,7 +293,8 @@ td.actions-cell:empty::after { content: none; }
 @media (max-width: 720px) {
   main { padding: 0 var(--s4) var(--s6); }
   .bar-row, .matches { padding-left: var(--s4); padding-right: var(--s4); }
-  .turn { grid-template-columns: minmax(0, 1fr); grid-template-areas: "who" "time" "text"; row-gap: 2px; padding: var(--s3) 0; }
+  .turn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "who time" "text text"; align-items: center; row-gap: var(--s1); column-gap: var(--s3); padding: var(--s3) 0; }
+  .ts { padding-left: 0; }
   .turn-head { display: contents; }
   .turn p { margin-top: var(--s1); }
   /* tables become stacked cards */

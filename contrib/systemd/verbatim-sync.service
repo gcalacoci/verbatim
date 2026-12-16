@@ -1,0 +1,6 @@
+[Unit]
+Description=verbatim-sync: send new meetings to the hub
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/verbatim-sync run --once

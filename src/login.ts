@@ -17,6 +17,7 @@ import {
   type SessionUser,
 } from "./auth.js";
 import { settings } from "./db/schema.js";
+import { createSource, issueToken, listSources, revokeSource } from "./sources.js";
 import type { Db } from "./ingest.js";
 import { esc, formatDateTime, page } from "./view.js";
 
@@ -236,6 +237,7 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
       `<h2>Invites</h2>${post("/admin/invite", "Create invite link")}` +
       `<h2>Registration</h2><p class="lead">${isOpen ? `Open until ${esc(formatDateTime(until, o.timezone))}.` : "Closed."}</p>` +
       `<div class="actions">${post("/admin/registration/open", "Open registration for 24 hours")}${isOpen ? post("/admin/registration/close", "Close registration", true) : ""}</div>` +
+      `<h2>Sources</h2><p class="lead"><a href="/admin/sources">Manage sources and their tokens</a></p>` +
       `<h2>Users</h2><table><thead><tr><th>Username</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
     return c.html(page("Admin", bar(headerTools(c)), body));
   };
@@ -268,5 +270,65 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
     if (!isAdmin(c)) return forbidden(c);
     await setRegistrationWindow(db, null);
     return c.redirect("/admin", 303);
+  });
+
+  // ---- sources ----
+  const sourcesPage = async (c: Context<AppEnv>, shown?: { token: string; label: string }, error = "") => {
+    const tok = esc(c.get("csrf"));
+    const form = (action: string, label: string, quiet = false) =>
+      `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${tok}"><button class="btn${quiet ? " quiet" : ""}">${esc(label)}</button></form>`;
+    const rows = (await listSources(db))
+      .map((s) => {
+        const status = s.revokedAt ? "revoked" : s.tokenHash ? "active" : "no token";
+        return (
+          `<tr><td>${esc(s.tool)}</td><td>${esc(s.machine)}</td><td>${esc(s.person)}</td>` +
+          `<td>${s.lastSeenAt ? esc(formatDateTime(s.lastSeenAt, o.timezone)) : "never"}</td><td>${status}</td>` +
+          `<td><div class="actions">${form(`/admin/sources/${s.id}/token`, "New token")}${s.revokedAt ? "" : form(`/admin/sources/${s.id}/revoke`, "Revoke", true)}</div></td></tr>`
+        );
+      })
+      .join("");
+    const body =
+      `<h1>Sources</h1>` +
+      (error ? `<p class="error" role="alert">${esc(error)}</p>` : "") +
+      (shown
+        ? `<div class="notice"><p>Token for ${esc(shown.label)}: copy it now, it is not shown again.</p><p><input class="invite" readonly value="${esc(shown.token)}" aria-label="Token"></p></div>`
+        : "") +
+      `<h2>Add a source</h2><form class="form" method="post" action="/admin/sources"><input type="hidden" name="csrf" value="${tok}">` +
+      field("Tool (for example yogurt)", "tool", "text", `autocapitalize="none"`) +
+      field("Machine", "machine", "text") +
+      field("Person", "person", "text") +
+      `<button class="btn">Create source and token</button></form>` +
+      `<h2>Sources</h2><table><thead><tr><th>Tool</th><th>Machine</th><th>Person</th><th>Last seen</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+    return c.html(page("Sources", bar(headerTools(c)), body));
+  };
+
+  app.get("/admin/sources", (c) => (isAdmin(c) ? sourcesPage(c) : forbidden(c)));
+  app.post("/admin/sources", async (c) => {
+    if (!isAdmin(c)) return forbidden(c);
+    const body = await c.req.parseBody();
+    const tool = str(body.tool).trim();
+    const machine = str(body.machine).trim();
+    const person = str(body.person).trim();
+    if (!tool || !machine || !person) return sourcesPage(c, undefined, "Tool, machine and person are all required.");
+    try {
+      const r = await createSource(db, { tool, machine, person });
+      return sourcesPage(c, { token: r.token, label: `${tool} on ${machine} for ${person}` });
+    } catch {
+      return sourcesPage(c, undefined, "That tool, machine and person already exist.");
+    }
+  });
+  app.post("/admin/sources/:id/token", async (c) => {
+    if (!isAdmin(c)) return forbidden(c);
+    try {
+      const token = await issueToken(db, c.req.param("id"));
+      return sourcesPage(c, { token, label: "the source" });
+    } catch {
+      return sourcesPage(c, undefined, "Unknown source.");
+    }
+  });
+  app.post("/admin/sources/:id/revoke", async (c) => {
+    if (!isAdmin(c)) return forbidden(c);
+    await revokeSource(db, c.req.param("id"), o.now()).catch(() => undefined);
+    return c.redirect("/admin/sources", 303);
   });
 }

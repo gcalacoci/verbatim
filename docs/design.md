@@ -196,6 +196,7 @@ Identity comes from the token
 Yogurt MCP facts (read from Yogurt's source, 15/12)
 - Read tools need the app's "AI apps" setting on.
 - Correction (step 1 check): `export_meeting` does not return the auto-export file. It has no front matter, no yogurt-id, no folders and no own-notes section. How the connector stores a meeting is open (owner decides).
+- Decided (owner, 16/12): the Yogurt connector stores Yogurt's own record as the original: the MCP's meeting and transcript replies, kept as they arrived in `source_text`, read by a new format adapter. Not the export file, and never text we rebuild.
 - `list_meetings` has no changed-since. Each run sends new ids and re-checks the last 14 days by fingerprint.
 - Imported meetings are listed with `imported:true` and are skipped. This is the loop guard.
 - `import_meetings` dedupes on `source_id`, max 50 meetings per call.

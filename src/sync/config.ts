@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { posix, win32 } from "node:path";
 
 export interface SyncConfig {
   hub_url: string;
@@ -11,12 +11,20 @@ export interface SyncConfig {
 
 export class ConfigError extends Error {}
 
-export function defaultConfigPath(env = process.env): string {
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "verbatim-sync", "config.json");
+type Env = Record<string, string | undefined>;
+
+export function defaultConfigPath(env: Env = process.env, platform: string = process.platform, home: string = homedir()): string {
+  if (platform === "win32") {
+    return win32.join(env.XDG_CONFIG_HOME || env.APPDATA || win32.join(home, "AppData", "Roaming"), "verbatim-sync", "config.json");
+  }
+  return posix.join(env.XDG_CONFIG_HOME || posix.join(home, ".config"), "verbatim-sync", "config.json");
 }
 
-export function defaultStatePath(env = process.env): string {
-  return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "verbatim-sync", "state.json");
+export function defaultStatePath(env: Env = process.env, platform: string = process.platform, home: string = homedir()): string {
+  if (platform === "win32") {
+    return win32.join(env.XDG_STATE_HOME || env.LOCALAPPDATA || win32.join(home, "AppData", "Local"), "verbatim-sync", "state.json");
+  }
+  return posix.join(env.XDG_STATE_HOME || posix.join(home, ".local", "state"), "verbatim-sync", "state.json");
 }
 
 export function parseConfig(raw: unknown): SyncConfig {
@@ -41,11 +49,12 @@ export function parseConfig(raw: unknown): SyncConfig {
 }
 
 /** Reads and validates the config file. `warn` gets one line when the file is group or world readable. */
-export function loadConfig(path: string, warn: (line: string) => void): SyncConfig {
+export function loadConfig(path: string, warn: (line: string) => void, platform: string = process.platform): SyncConfig {
   let text: string;
   try {
     const mode = statSync(path).mode & 0o777;
-    if (mode & 0o077) warn(`warning: ${path} is readable by other users (mode ${mode.toString(8)}); run chmod 600 on it`);
+    // Windows has no group/world mode bits: the check would always misfire
+    if (platform !== "win32" && mode & 0o077) warn(`warning: ${path} is readable by other users (mode ${mode.toString(8)}); run chmod 600 on it`);
     text = readFileSync(path, "utf8");
   } catch {
     throw new ConfigError(`cannot read config file ${path}`);

@@ -20,10 +20,18 @@ export function loadState(path: string): SyncState {
   }
 }
 
-/** Temp file in the same folder, mode 0600, then rename: a crash never leaves half a file. */
-export function saveState(path: string, state: SyncState): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+/** Temp file in the same folder, mode 0600 (not on Windows), then rename: a crash never leaves half a file. */
+export function saveState(
+  path: string,
+  state: SyncState,
+  platform: string = process.platform,
+  io: { writeFileSync: typeof writeFileSync } = { writeFileSync },
+): void {
+  const posixModes = platform !== "win32"; // no POSIX modes on Windows
+  mkdirSync(dirname(path), posixModes ? { recursive: true, mode: 0o700 } : { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 });
+  const body = JSON.stringify(state, null, 1);
+  if (posixModes) io.writeFileSync(tmp, body, { mode: 0o600 });
+  else io.writeFileSync(tmp, body);
   renameSync(tmp, path);
 }

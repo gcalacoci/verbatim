@@ -36,6 +36,13 @@
       "when": 1797402828608,
       "tag": "0004_panoramic_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797402959973,
+      "tag": "0005_futuristic_nick_fury",
+      "breakpoints": true
     }
   ]
 }

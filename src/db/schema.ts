@@ -42,8 +42,8 @@ export const meeting = pgTable(
     sourceId: text("source_id").notNull(),
     /** Second folder level under the machine folder; null when the file sits above it. */
     sourceUser: text("source_user"),
-    /** The source that delivered this meeting. New code paths set it; source_machine and source_user stay for history. */
-    sourceRef: uuid("source_ref").references(() => source.id),
+    /** The source that delivered this meeting (file scan and API alike). source_machine and source_user stay for history. */
+    sourceRef: uuid("source_ref").notNull().references(() => source.id),
     /** The file as it arrived. The truth; never changed except by a new version of the file. */
     sourceText: text("source_text").notNull(),
     format: text("format").notNull(),
@@ -72,10 +72,8 @@ export const meeting = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // One meeting per (source, tool id) for rows an API source delivered. Two sources on one machine cannot collide.
-    uniqueIndex("meeting_source_ref_unique").on(t.sourceRef, t.sourceId).where(sql`${t.sourceRef} is not null`),
-    // File-scan rows have no source: one per (machine, id), as before.
-    uniqueIndex("meeting_machine_unique").on(t.sourceMachine, t.sourceId).where(sql`${t.sourceRef} is null`),
+    // One meeting per (source, tool id), whichever path delivered it.
+    uniqueIndex("meeting_source_ref_unique").on(t.sourceRef, t.sourceId),
     index("meeting_fts_idx").using("gin", t.fts),
   ],
 );

@@ -19,6 +19,17 @@ export async function createSource(db: Db, input: { tool: string; machine: strin
   return { source: row!, token };
 }
 
+/** The source row for (tool, machine, person), created without a token when missing. Used by the file scan. */
+export async function ensureSource(db: Db, input: { tool: string; machine: string; person: string }): Promise<Source> {
+  const key = { tool: input.tool.trim(), machine: input.machine.trim(), person: input.person.trim() };
+  await db.insert(source).values(key).onConflictDoNothing();
+  const [row] = await db
+    .select()
+    .from(source)
+    .where(and(eq(source.tool, key.tool), eq(source.machine, key.machine), eq(source.person, key.person)));
+  return row!;
+}
+
 /** Replaces the hash, so the old token stops working at once. Also clears a revocation. */
 export async function issueToken(db: Db, id: string): Promise<string> {
   const token = newSourceToken();

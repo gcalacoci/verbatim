@@ -298,6 +298,7 @@ function detect(fileName: string, text: string): boolean {
 }
 
 export const yogurt: Adapter<YogurtLayout> = {
+  tool: "yogurt",
   format: FORMAT,
   parserVersion: PARSER_VERSION,
   detect,

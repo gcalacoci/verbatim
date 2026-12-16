@@ -130,20 +130,17 @@ describe("scanOnce", () => {
       expect(rows.map((m) => m.sourceMachine).sort()).toEqual(["desk-b", "desk-c"]);
     });
 
-    it("updates the user, without a new meeting, when a file moves to another user folder", async () => {
+    it("treats a file in another user folder as another source: a second meeting, the first stays", async () => {
       const t = text("11111111-0000-4000-8000-000000000008");
       put("desk-b/user-x/m.md", t);
       await scanOnce(dir, db, "desk-a", new Map());
-      const [before] = await db.select().from(meeting);
-      expect(before!.sourceUser).toBe("user-x");
       rmSync(join(dir, "desk-b", "user-x", "m.md"));
       put("desk-b/user-y/m.md", t);
       const c = await scanOnce(dir, db, "desk-a", new Map());
-      expect(c.unchanged).toBe(1);
+      expect(c.new).toBe(1);
       const rows = await db.select().from(meeting);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]!.id).toBe(before!.id);
-      expect(rows[0]!.sourceUser).toBe("user-y");
+      expect(rows.map((m) => m.sourceUser).sort()).toEqual(["user-x", "user-y"]);
+      expect(new Set(rows.map((m) => m.sourceRef)).size).toBe(2);
     });
   });
 });

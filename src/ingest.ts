@@ -6,6 +6,7 @@ import type { Adapter } from "./adapters/types.js";
 import { yogurt } from "./adapters/yogurt.js";
 import * as schema from "./db/schema.js";
 import { meeting, meetingVersion } from "./db/schema.js";
+import { ensureSource } from "./sources.js";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -33,7 +34,7 @@ export interface IngestTextInput {
   sourceId?: string;
   machine: string;
   sourceUser: string | null;
-  /** The source row that delivered this meeting (API). Dedupe is then per source, not per machine. */
+  /** The source row that delivered this meeting. Default: the row for (adapter tool, machine, sourceUser or "unknown"), created if missing. Dedupe is per source. */
   sourceRef?: string | null;
   /** Stored as source_path. Default: name, or null when there is no name. */
   sourcePath?: string | null;
@@ -47,7 +48,7 @@ export interface IngestTextInput {
 export async function ingestText(db: Db, input: IngestTextInput): Promise<IngestResult> {
   const { adapter, text, machine } = input;
   const sourceUser = input.sourceUser;
-  const sourceRef = input.sourceRef ?? null;
+  const sourceRef = input.sourceRef ?? (await ensureSource(db, { tool: adapter.tool, machine, person: sourceUser ?? "unknown" })).id;
   const contentHash = sha256(text);
   const parsed = adapter.parse(text, input.name === undefined ? undefined : { fileName: input.name });
   const sourceId = input.sourceId ?? parsed.sourceId ?? sha256(input.name ?? "");
@@ -63,8 +64,7 @@ export async function ingestText(db: Db, input: IngestTextInput): Promise<Ingest
   const searchText = [...new Set(parsed.transcript.map((t) => t.speaker)), ...parsed.transcript.map((t) => t.text)].join("\n");
 
   return db.transaction(async (tx) => {
-    // API rows are keyed per source; file rows per machine.
-    const key = sourceRef ? and(eq(meeting.sourceRef, sourceRef), eq(meeting.sourceId, sourceId)) : and(eq(meeting.sourceMachine, machine), eq(meeting.sourceId, sourceId));
+    const key = and(eq(meeting.sourceRef, sourceRef), eq(meeting.sourceId, sourceId));
     const [existing] = await tx
       .select({ id: meeting.id, contentHash: meeting.contentHash, sourceUser: meeting.sourceUser })
       .from(meeting)

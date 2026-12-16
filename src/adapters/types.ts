@@ -30,6 +30,8 @@ export interface ParsedMeeting<Layout = unknown> {
 }
 
 export interface Adapter<Layout = any> {
+  /** The source tool this adapter reads, for example "yogurt". Several adapters of one tool share it. */
+  tool: string;
   /** Open adapter name stored in meeting.format, for example "yogurt-md". */
   format: string;
   /** Bump when parse output changes; ingest can then re-derive rows from source_text. */

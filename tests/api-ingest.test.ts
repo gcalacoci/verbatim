@@ -1,9 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { meeting, meetingVersion } from "../src/db/schema.js";
+import { meeting, meetingVersion, source as source_ } from "../src/db/schema.js";
 import { ingestFile } from "../src/ingest.js";
 import { createApp } from "../src/server.js";
-import { createSource, revokeSource } from "../src/sources.js";
+import { createSource, issueToken, listSources, revokeSource } from "../src/sources.js";
 import { freshDb, readFixture } from "./helpers.js";
 
 let db: Awaited<ReturnType<typeof freshDb>>;
@@ -131,14 +131,42 @@ describe("POST /api/v1/meetings: ingest", () => {
     expect(rows.map((r) => r.sourceRef).sort()).toEqual([a.source.id, b.source.id].sort());
   });
 
-  it("the file scan path still works and keys per machine", async () => {
+  it("the file scan path still works and sets source_ref", async () => {
     const text = TEXT();
     const r1 = await ingestFile({ name: "a.md", text }, db, "desk-a");
     const r2 = await ingestFile({ name: "a.md", text }, db, "desk-a");
     expect(r1.status).toBe("inserted");
     expect(r2.status).toBe("unchanged");
     const [m] = await db.select().from(meeting);
-    expect(m!.sourceRef).toBeNull();
+    expect(m!.sourceRef).not.toBeNull();
     expect(m!.sourcePath).toBe("a.md");
+  });
+});
+
+describe("file scan then API, same meeting", () => {
+  const sameId = (t: string) => t;
+  it("scan first: the API call with that source's token updates the one meeting", async () => {
+    const r1 = await ingestFile({ name: "desk-a/Ann Example/m.md", text: sameId(TEXT()) }, db, "desk-a", { sourceUser: "Ann Example" });
+    const sources = await listSources(db);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({ tool: "yogurt", machine: "desk-a", person: "Ann Example", tokenHash: null });
+    const [row] = await db.select().from(meeting);
+    expect(row!.sourceRef).toBe(sources[0]!.id);
+    const token = await issueToken(db, sources[0]!.id);
+    const res = await post({ format: "yogurt-md", source_id: row!.sourceId, text: TEXT() + "\n" }, token);
+    expect(res.status).toBe(200);
+    const all = await db.select().from(meeting);
+    expect(all).toHaveLength(1);
+    expect(all[0]!.id).toBe(r1.meetingId);
+  });
+
+  it("source first: the scan reuses the existing source row, and no meeting has a null source_ref", async () => {
+    const { source } = await mk("desk-a", "Ann Example");
+    await ingestFile({ name: "desk-a/Ann Example/m.md", text: TEXT() }, db, "desk-a", { sourceUser: "Ann Example" });
+    await ingestFile({ name: "m2.md", text: TEXT().replace(/^/, "") }, db, "desk-b", { sourceUser: null });
+    expect(await db.select().from(source_)).toHaveLength(2);
+    const all = await db.select().from(meeting);
+    expect(all.every((m) => m.sourceRef !== null)).toBe(true);
+    expect(all.some((m) => m.sourceRef === source.id)).toBe(true);
   });
 });

@@ -122,7 +122,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 0 var(--s5) var(--s7); }
 .tools a:hover { background: var(--surface-2); color: var(--fg); text-decoration: none; }
 .tools a[aria-current="page"] { color: var(--fg); background: var(--surface-2); }
 .search { order: 3; flex: 1; display: flex; gap: var(--s2); min-width: 0; }
-.account { order: 4; margin-left: auto; display: flex; align-items: center; gap: var(--s3); padding-left: var(--s4); border-left: 1px solid var(--line); }
+.account { order: 4; margin-left: auto; display: flex; align-items: center; gap: var(--s3); padding-left: var(--s5); border-left: 1px solid var(--line); }
 .search + .account { margin-left: 0; }
 .who { color: var(--muted); font-size: .9375rem; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logout { margin: 0; }
@@ -290,6 +290,9 @@ th .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-pat
 td:empty::after { content: "\\2013"; color: var(--muted); }
 td.actions-cell:empty::after { content: none; }
 
+@media (max-width: 900px) {
+  .search { order: 5; flex: 1 1 100%; }
+}
 @media (max-width: 720px) {
   main { padding: 0 var(--s4) var(--s6); }
   .bar-row, .matches { padding-left: var(--s4); padding-right: var(--s4); }
@@ -315,7 +318,7 @@ td.actions-cell:empty::after { content: none; }
   h1 { font-size: 1.5rem; margin-top: var(--s5); }
   .bar-row { gap: var(--s1) var(--s3); padding-top: var(--s2); padding-bottom: var(--s2); }
   .brand { flex: 1; }
-  .account { order: 2; margin-left: 0; padding-left: var(--s3); }
+  .account { order: 2; margin-left: 0; padding-left: var(--s4); }
   .who { max-width: 7rem; }
   .tools { order: 3; flex: 1 1 100%; margin: 0 calc(var(--s2) * -1); }
   .search { order: 4; flex: 1 1 100%; }

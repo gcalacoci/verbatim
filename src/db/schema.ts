@@ -17,6 +17,22 @@ import type { TranscriptLine } from "../adapters/types.js";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
+/** A tool on a machine for a person. The token authenticates pushes; only its sha256 is stored (null until issued). */
+export const source = pgTable(
+  "source",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tool: text("tool").notNull(),
+    machine: text("machine").notNull(),
+    person: text("person").notNull(),
+    tokenHash: text("token_hash").unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [unique("source_identity_unique").on(t.tool, t.machine, t.person)],
+);
+
 export const meeting = pgTable(
   "meeting",
   {
@@ -25,6 +41,8 @@ export const meeting = pgTable(
     sourceId: text("source_id").notNull(),
     /** Second folder level under the machine folder; null when the file sits above it. */
     sourceUser: text("source_user"),
+    /** The source that delivered this meeting. New code paths set it; source_machine and source_user stay for history. */
+    sourceRef: uuid("source_ref").references(() => source.id),
     /** The file as it arrived. The truth; never changed except by a new version of the file. */
     sourceText: text("source_text").notNull(),
     format: text("format").notNull(),

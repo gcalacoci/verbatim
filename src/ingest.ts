@@ -24,28 +24,34 @@ export interface IngestResult {
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
+export interface IngestTextInput {
+  adapter: Adapter;
+  text: string;
+  /** File name or path; used to fill what the text lacks and, for files, stored as source_path. */
+  name?: string;
+  /** The tool's own id when the caller knows it (API); otherwise parsed from the text, else the hash of the name. */
+  sourceId?: string;
+  machine: string;
+  sourceUser: string | null;
+  /** The source row that delivered this meeting (API). Dedupe is then per source, not per machine. */
+  sourceRef?: string | null;
+  /** Stored as source_path. Default: name, or null when there is no name. */
+  sourcePath?: string | null;
+}
+
 /**
- * Read one source file into the store. Same content hash: no write. New or changed:
- * upsert the meeting (source_text is the truth, the rest is derived from it) and add one
- * meeting_version row. A failed round trip still stores source_text, with round_trip_ok=false.
+ * The one ingest path, shared by the file scan and the API. Same content hash: no write.
+ * New or changed: upsert the meeting (source_text is the truth, the rest is derived from it)
+ * and add one meeting_version row. A failed round trip still stores source_text, with round_trip_ok=false.
  */
-export async function ingestFile(
-  input: string | { name: string; text: string },
-  db: Db,
-  machine: string,
-  opts: IngestOptions = {},
-): Promise<IngestResult> {
-  const name = typeof input === "string" ? input : input.name;
-  const text = typeof input === "string" ? readFileSync(input, "utf8") : input.text;
-  const adapters = opts.adapters ?? [yogurt];
-  const sourceUser = opts.sourceUser ?? null;
-
-  const adapter = adapters.find((a) => a.detect(name, text));
-  if (!adapter) throw new Error(`No adapter recognises ${name}`);
-
+export async function ingestText(db: Db, input: IngestTextInput): Promise<IngestResult> {
+  const { adapter, text, machine } = input;
+  const sourceUser = input.sourceUser;
+  const sourceRef = input.sourceRef ?? null;
   const contentHash = sha256(text);
-  const parsed = adapter.parse(text, { fileName: name });
-  const sourceId = parsed.sourceId ?? sha256(name);
+  const parsed = adapter.parse(text, input.name === undefined ? undefined : { fileName: input.name });
+  const sourceId = input.sourceId ?? parsed.sourceId ?? sha256(input.name ?? "");
+  const sourcePath = input.sourcePath !== undefined ? input.sourcePath : (input.name ?? null);
 
   let roundTripOk = false;
   try {
@@ -57,10 +63,12 @@ export async function ingestFile(
   const searchText = [...new Set(parsed.transcript.map((t) => t.speaker)), ...parsed.transcript.map((t) => t.text)].join("\n");
 
   return db.transaction(async (tx) => {
+    // API rows are keyed per source; file rows per machine.
+    const key = sourceRef ? and(eq(meeting.sourceRef, sourceRef), eq(meeting.sourceId, sourceId)) : and(eq(meeting.sourceMachine, machine), eq(meeting.sourceId, sourceId));
     const [existing] = await tx
       .select({ id: meeting.id, contentHash: meeting.contentHash, sourceUser: meeting.sourceUser })
       .from(meeting)
-      .where(and(eq(meeting.sourceMachine, machine), eq(meeting.sourceId, sourceId)));
+      .where(key);
 
     if (existing && existing.contentHash === contentHash) {
       if (existing.sourceUser !== sourceUser) {
@@ -74,7 +82,7 @@ export async function ingestFile(
       sourceUser,
       sourceText: text,
       format: adapter.format,
-      sourcePath: name,
+      sourcePath,
       contentHash,
       transcript: parsed.transcript,
       parserVersion: adapter.parserVersion,
@@ -97,7 +105,7 @@ export async function ingestFile(
     } else {
       const [row] = await tx
         .insert(meeting)
-        .values({ sourceMachine: machine, sourceId, ...derived })
+        .values({ sourceMachine: machine, sourceId, sourceRef, ...derived })
         .returning({ id: meeting.id });
       id = row!.id;
       status = "inserted";
@@ -105,4 +113,19 @@ export async function ingestFile(
     await tx.insert(meetingVersion).values({ meetingId: id, contentHash, sizeBytes: Buffer.byteLength(text) });
     return { status, meetingId: id, roundTripOk };
   });
+}
+
+/** Read one source file into the store: pick the adapter that recognises it, then ingestText. */
+export async function ingestFile(
+  input: string | { name: string; text: string },
+  db: Db,
+  machine: string,
+  opts: IngestOptions = {},
+): Promise<IngestResult> {
+  const name = typeof input === "string" ? input : input.name;
+  const text = typeof input === "string" ? readFileSync(input, "utf8") : input.text;
+  const adapters = opts.adapters ?? [yogurt];
+  const adapter = adapters.find((a) => a.detect(name, text));
+  if (!adapter) throw new Error(`No adapter recognises ${name}`);
+  return ingestText(db, { adapter, text, name, machine, sourceUser: opts.sourceUser ?? null });
 }

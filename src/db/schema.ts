@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { TranscriptLine } from "../adapters/types.js";
@@ -71,7 +72,10 @@ export const meeting = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique("meeting_source_unique").on(t.sourceMachine, t.sourceId),
+    // One meeting per (source, tool id) for rows an API source delivered. Two sources on one machine cannot collide.
+    uniqueIndex("meeting_source_ref_unique").on(t.sourceRef, t.sourceId).where(sql`${t.sourceRef} is not null`),
+    // File-scan rows have no source: one per (machine, id), as before.
+    uniqueIndex("meeting_machine_unique").on(t.sourceMachine, t.sourceId).where(sql`${t.sourceRef} is null`),
     index("meeting_fts_idx").using("gin", t.fts),
   ],
 );

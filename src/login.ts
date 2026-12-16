@@ -38,6 +38,8 @@ export interface AuthOptions {
 }
 
 const OPEN_PATHS = new Set(["/healthz", "/login", "/register", "/style.css"]);
+/** Machine endpoints with their own bearer-token check: no browser session, no form token. */
+export const TOKEN_PATHS = new Set(["/api/v1/meetings"]);
 const bar = (extra: string) => `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${extra}</div></header>`;
 
 /** Same-site paths only: anything else becomes "/". */
@@ -92,7 +94,7 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
     const user = token && !o.disabled ? await findSession(db, token, o.now()) : null;
     c.set("user", user);
     c.set("csrf", user && token ? csrfFor(token) : "");
-    if (!o.disabled && !user && !OPEN_PATHS.has(c.req.path)) {
+    if (!o.disabled && !TOKEN_PATHS.has(c.req.path) && !user && !OPEN_PATHS.has(c.req.path)) {
       if (c.req.path.startsWith("/api/")) return c.json({ error: "login required" }, 401);
       const here = c.req.path + new URL(c.req.url).search;
       return c.redirect(c.req.method === "GET" ? `/login?next=${encodeURIComponent(here)}` : "/login", 302);
@@ -102,7 +104,7 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
 
   // 3. Every POST form carries a token: tied to the session, or (login, register) matching the pre-login cookie.
   app.use("*", async (c, next) => {
-    if (c.req.method === "POST" && !o.disabled) {
+    if (c.req.method === "POST" && !o.disabled && !TOKEN_PATHS.has(c.req.path)) {
       const body = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
       const pre = c.req.path === "/login" || c.req.path === "/register";
       const expected = pre ? getCookie(c, CSRF_COOKIE) : c.get("csrf");

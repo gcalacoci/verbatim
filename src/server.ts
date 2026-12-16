@@ -3,6 +3,9 @@ import { Hono } from "hono";
 import { headerTools, mountAuth, type AppEnv } from "./login.js";
 import type { Db } from "./ingest.js";
 import { meeting } from "./db/schema.js";
+import { adapterByFormat } from "./adapters/index.js";
+import { ingestText } from "./ingest.js";
+import { authenticateSource } from "./sources.js";
 import type { TranscriptLine } from "./adapters/types.js";
 import { CSS } from "./style.js";
 import {
@@ -24,6 +27,7 @@ import {
   type HitCounter,
 } from "./view.js";
 
+const MAX_BODY = 10 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AppOptions {
@@ -118,6 +122,44 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
   app.get("/healthz", async (c) => {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(meeting);
     return c.json({ ok: true, meetings: row?.n ?? 0 });
+  });
+
+  // Machine endpoint: a source token, not the browser login (see TOKEN_PATHS in login.ts).
+  app.post("/api/v1/meetings", async (c) => {
+    const m = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
+    const src = m ? await authenticateSource(db, m[1]!, (opts.now ?? (() => new Date()))()) : null;
+    if (!src) return c.json({ error: "valid source token required" }, 401);
+
+    const declared = Number(c.req.header("content-length") ?? 0);
+    if (declared > MAX_BODY) return c.json({ error: "body over 10 MB" }, 413);
+    const raw = await c.req.text();
+    if (Buffer.byteLength(raw) > MAX_BODY) return c.json({ error: "body over 10 MB" }, 413);
+
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "body is not JSON" }, 400);
+    }
+    const b = body as Record<string, unknown> | null;
+    if (!b || typeof b !== "object" || Array.isArray(b)) return c.json({ error: "body must be a JSON object" }, 400);
+    const { format, source_id: sourceId, text } = b;
+    if (typeof format !== "string" || typeof sourceId !== "string" || typeof text !== "string") {
+      return c.json({ error: "format, source_id and text must be strings" }, 400);
+    }
+    if (!sourceId.trim() || !text) return c.json({ error: "source_id and text must not be empty" }, 400);
+
+    const adapter = adapterByFormat(format);
+    if (!adapter) return c.json({ error: `unknown format: ${format}` }, 422);
+
+    let r;
+    try {
+      r = await ingestText(db, { adapter, text, sourceId, machine: src.machine, sourceUser: src.person, sourceRef: src.id, sourcePath: null });
+    } catch (err) {
+      return c.json({ error: `could not read text as ${format}: ${(err as Error).message}` }, 422);
+    }
+    const status = r.status === "inserted" ? "created" : r.status;
+    return c.json({ id: r.meetingId, status, round_trip_ok: r.roundTripOk });
   });
 
   app.get("/style.css", (c) => c.body(CSS, 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));

@@ -283,11 +283,11 @@ export function createApp(db: Db, opts: AppOptions = {}): Hono<AppEnv> {
     }
 
     const header =
-      `<header class="bar"><div class="bar-row"><a class="brand" href="/">&larr; All</a>${searchForm(`/m/${id}`, q, "Search this meeting")}${headerTools(c)}</div>${matchBar}</header>`;
+      `<header class="bar"><div class="bar-row"><a class="brand" href="/">verbatim</a>${searchForm(`/m/${id}`, q, "Search this meeting")}${headerTools(c)}</div>${matchBar}</header>`;
     const body =
       `<h1>${esc(m.title ?? "(untitled)")}</h1><p class="lead">${esc(meta.join(" · "))}</p>` +
       summary +
-      `<h2>Transcript</h2>${turns || `<p class="empty">No transcript.</p>`}${script}`;
+      `<h2 class="transcript-title">Transcript</h2>${turns || `<p class="empty">No transcript.</p>`}${script}`;
     return c.html(page(m.title ?? "Meeting", header, body, theme));
   });
 

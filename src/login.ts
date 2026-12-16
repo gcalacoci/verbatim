@@ -53,13 +53,18 @@ export function safeNext(raw: unknown): string {
   }
 }
 
-/** The username and a logout button for the page header; empty when nobody is logged in. */
+/** The nav links, the username and a logout button for the page header; empty when nobody is logged in. */
 export function headerTools(c: Context<AppEnv>): string {
   const user = c.get("user");
   if (!user) return "";
+  const path = c.req.path;
+  const cur = (on: boolean) => (on ? ` aria-current="page"` : "");
   return (
-    `<span class="who">${user.isAdmin ? `<a href="/admin">Admin</a> ` : ""}${esc(user.username)}</span>` +
-    `<form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="${esc(c.get("csrf"))}"><button class="btn quiet">Log out</button></form>`
+    `<nav class="tools" aria-label="Main"><a href="/"${cur(path === "/" || path.startsWith("/m/"))}>Meetings</a>` +
+    (user.isAdmin ? `<a href="/admin"${cur(path.startsWith("/admin"))}>Admin</a>` : "") +
+    `</nav>` +
+    `<div class="account"><span class="who" title="${esc(user.username)}">${esc(user.username)}</span>` +
+    `<form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="${esc(c.get("csrf"))}"><button class="btn quiet">Log out</button></form></div>`
   );
 }
 
@@ -134,12 +139,13 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
       page(
         "Log in",
         bar(""),
-        `<h1>Log in</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}` +
+        `<div class="auth"><h1>Log in</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}` +
           `<form class="form" method="post" action="/login"><input type="hidden" name="csrf" value="${esc(preToken(c))}"><input type="hidden" name="next" value="${esc(next)}">` +
           field("Username", "username", "text", `value="${esc(username)}" autocomplete="username" autocapitalize="none" autofocus`) +
           field("Password", "password", "password", `autocomplete="current-password"`) +
           `<button class="btn">Log in</button></form>` +
-          ((await registerMode(db, o.now())) === "closed" ? "" : `<p><a href="/register">Create account</a></p>`),
+          ((await registerMode(db, o.now())) === "closed" ? "" : `<p><a href="/register">Create account</a></p>`) +
+          `</div>`,
       ),
       status,
     );
@@ -174,7 +180,7 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
 
   const closedPage = (c: Context<AppEnv>) =>
     c.html(
-      page("Registration closed", bar(""), `<h1>Registration is closed</h1><p class="lead">Ask the administrator for an invite link.</p><p><a href="/login">Log in</a></p>`),
+      page("Registration closed", bar(""), `<div class="auth"><h1>Registration is closed</h1><p class="lead">Ask the administrator for an invite link.</p><p><a href="/login">Log in</a></p></div>`),
       403,
     );
 
@@ -183,12 +189,12 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
       page(
         "Create account",
         bar(""),
-        `<h1>Create account</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}` +
+        `<div class="auth"><h1>Create account</h1>${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}` +
           `<form class="form" method="post" action="/register"><input type="hidden" name="csrf" value="${esc(preToken(c))}"><input type="hidden" name="invite" value="${esc(invite)}">` +
           field("Username", "username", "text", `value="${esc(username)}" autocomplete="username" autocapitalize="none" autofocus`) +
           field("Password (at least 10 characters)", "password", "password", `autocomplete="new-password" minlength="10"`) +
           field("Password again", "password2", "password", `autocomplete="new-password" minlength="10"`) +
-          `<button class="btn">Create account</button></form><p><a href="/login">I already have an account</a></p>`,
+          `<button class="btn">Create account</button></form><p><a href="/login">I already have an account</a></p></div>`,
       ),
       status,
     );
@@ -224,8 +230,9 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
     const rows = (await listUsers(db))
       .map(
         (u) =>
-          `<tr><td>${esc(u.username)}</td><td>${u.isAdmin ? "admin" : "user"}</td><td>${esc(formatDateTime(u.createdAt, o.timezone))}</td>` +
-          `<td>${u.lockedUntil && u.lockedUntil > now ? "locked" : ""}</td></tr>`,
+          `<tr><td data-label="Username"><strong>${esc(u.username)}</strong></td><td data-label="Role"><span class="pill${u.isAdmin ? " ok" : ""}">${u.isAdmin ? "admin" : "user"}</span></td>` +
+          `<td data-label="Created" class="nowrap">${esc(formatDateTime(u.createdAt, o.timezone))}</td>` +
+          `<td data-label="Status">${u.lockedUntil && u.lockedUntil > now ? `<span class="pill bad">locked</span>` : ""}</td></tr>`,
       )
       .join("");
     const tok = esc(c.get("csrf"));
@@ -236,11 +243,11 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
       (inviteUrl
         ? `<div class="notice"><p>One-time invite link, valid for 7 days. It is shown only now:</p><p><input class="invite" readonly value="${esc(inviteUrl)}" aria-label="Invite link"></p></div>`
         : "") +
-      `<h2>Invites</h2>${post("/admin/invite", "Create invite link")}` +
-      `<h2>Registration</h2><p class="lead">${isOpen ? `Open until ${esc(formatDateTime(until, o.timezone))}.` : "Closed."}</p>` +
-      `<div class="actions">${post("/admin/registration/open", "Open registration for 24 hours")}${isOpen ? post("/admin/registration/close", "Close registration", true) : ""}</div>` +
-      `<h2>Sources</h2><p class="lead"><a href="/admin/sources">Manage sources and their tokens</a></p>` +
-      `<h2>Users</h2><table><thead><tr><th>Username</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+      `<div class="section"><h2>Invites</h2>${post("/admin/invite", "Create invite link")}</div>` +
+      `<div class="section"><h2>Registration</h2><p class="lead">${isOpen ? `Open until ${esc(formatDateTime(until, o.timezone))}.` : "Closed."}</p>` +
+      `<div class="actions">${post("/admin/registration/open", "Open registration for 24 hours")}${isOpen ? post("/admin/registration/close", "Close registration", true) : ""}</div></div>` +
+      `<div class="section"><h2>Sources</h2><p class="lead"><a href="/admin/sources">Manage sources and their tokens</a></p></div>` +
+      `<h2>Users</h2><div class="table-wrap"><table><thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     return c.html(page("Admin", bar(headerTools(c)), body));
   };
 
@@ -277,15 +284,16 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
   // ---- sources ----
   const sourcesPage = async (c: Context<AppEnv>, shown?: { token: string; label: string }, error = "") => {
     const tok = esc(c.get("csrf"));
-    const form = (action: string, label: string, quiet = false) =>
-      `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${tok}"><button class="btn${quiet ? " quiet" : ""}">${esc(label)}</button></form>`;
+    const form = (action: string, label: string, cls = "") =>
+      `<form method="post" action="${action}"><input type="hidden" name="csrf" value="${tok}"><button class="btn${cls ? ` ${cls}` : ""}">${esc(label)}</button></form>`;
     const rows = (await listSources(db))
       .map((s) => {
         const status = s.revokedAt ? "revoked" : s.tokenHash ? "active" : "no token";
+        const tone = s.revokedAt ? "bad" : s.tokenHash ? "ok" : "warn";
         return (
-          `<tr><td>${esc(s.tool)}</td><td>${esc(s.machine)}</td><td>${esc(s.person)}</td>` +
-          `<td>${s.lastSeenAt ? esc(formatDateTime(s.lastSeenAt, o.timezone)) : "never"}</td><td>${status}</td>` +
-          `<td><div class="actions">${form(`/admin/sources/${s.id}/token`, "New token")}${s.revokedAt ? "" : form(`/admin/sources/${s.id}/revoke`, "Revoke", true)}</div></td></tr>`
+          `<tr><td data-label="Tool"><strong>${esc(s.tool)}</strong></td><td data-label="Machine">${esc(s.machine)}</td><td data-label="Person">${esc(s.person)}</td>` +
+          `<td data-label="Last seen" class="nowrap">${s.lastSeenAt ? esc(formatDateTime(s.lastSeenAt, o.timezone)) : "never"}</td><td data-label="Status"><span class="pill ${tone}">${status}</span></td>` +
+          `<td class="actions-cell nowrap"><div class="actions">${form(`/admin/sources/${s.id}/token`, "New token", "quiet")}${s.revokedAt ? "" : form(`/admin/sources/${s.id}/revoke`, "Revoke", "danger")}</div></td></tr>`
         );
       })
       .join("");
@@ -295,12 +303,12 @@ export function mountAuth(app: Hono<AppEnv>, db: Db, o: AuthOptions): void {
       (shown
         ? `<div class="notice"><p>Token for ${esc(shown.label)}: copy it now, it is not shown again.</p><p><input class="invite" readonly value="${esc(shown.token)}" aria-label="Token"></p></div>`
         : "") +
-      `<h2>Add a source</h2><form class="form" method="post" action="/admin/sources"><input type="hidden" name="csrf" value="${tok}">` +
+      `<div class="section"><h2>Add a source</h2><form class="form" method="post" action="/admin/sources"><input type="hidden" name="csrf" value="${tok}">` +
       field("Tool (for example yogurt)", "tool", "text", `autocapitalize="none"`) +
       field("Machine", "machine", "text") +
       field("Person", "person", "text") +
-      `<button class="btn">Create source and token</button></form>` +
-      `<h2>Sources</h2><table><thead><tr><th>Tool</th><th>Machine</th><th>Person</th><th>Last seen</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+      `<button class="btn">Create source and token</button></form></div>` +
+      `<h2>Sources</h2><div class="table-wrap"><table><thead><tr><th>Tool</th><th>Machine</th><th>Person</th><th>Last seen</th><th>Status</th><th><span class="sr">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
     return c.html(page("Sources", bar(headerTools(c)), body));
   };
 

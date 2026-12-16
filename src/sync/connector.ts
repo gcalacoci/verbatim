@@ -10,4 +10,4 @@ export interface Connector {
   fetch(id: string): Promise<{ text: string }>;
 }
 
-export type ConnectorFactory = (options: Record<string, unknown>) => Connector;
+export type ConnectorFactory = (options: Record<string, unknown>, log?: (line: string) => void) => Connector;

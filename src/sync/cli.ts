@@ -3,12 +3,15 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ConfigError, defaultConfigPath, defaultStatePath, loadConfig } from "./config.js";
 import type { Connector, ConnectorFactory } from "./connector.js";
+import { createYogurtMcp } from "./connectors/yogurtMcp.js";
 import { runOnce } from "./run.js";
 
-/** Connector types known to this build. Step 5 registers "yogurt-mcp" here. */
-export const registry: Record<string, ConnectorFactory> = {};
+/** Connector types known to this build. */
+export const registry: Record<string, ConnectorFactory> = {
+  "yogurt-mcp": (options, log) => createYogurtMcp(options, { log }),
+};
 
-const USAGE = "usage: verbatim-sync run --once [--dry-run] [--config <file>]";
+const USAGE = "usage: verbatim-sync run --once [--dry-run] [--all] [--config <file>]";
 
 export async function main(argv: string[], env = process.env, log: (l: string) => void = console.log): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -24,7 +27,7 @@ export async function main(argv: string[], env = process.env, log: (l: string) =
     const connectors: Connector[] = cfg.connectors.map((k) => {
       const make = registry[k.type];
       if (!make) throw new ConfigError(`config: unknown connector type "${k.type}"`);
-      return make(k);
+      return make(flags.has("--all") ? { ...k, all: true } : k, log);
     });
     const r = await runOnce({
       hubUrl: cfg.hub_url,
